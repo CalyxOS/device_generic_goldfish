@@ -603,6 +603,9 @@ private:
         const HostConnectionSession conn = getHostConnectionSession();
         ExtendedRCEncoderContext *const rcEnc = conn.getRcEncoder();
 
+        const std::lock_guard<std::mutex> guard(
+                mHostReadMutexes[(cb.hostHandle * 997U) % mHostReadMutexes.size()]);
+
         const int res = rcEnc->rcColorBufferCacheFlush(
             rcEnc, cb.hostHandle, 0, true);
         if (res < 0) {
@@ -1137,6 +1140,7 @@ retryWithLargerBuffer:
     // Log unsupported metadata once (per process)
     mutable std::atomic<MetadataLogSuppressedBitmask> mMetadataLogSuppressedBitmask = 0U;
     mutable std::mutex mImportedBuffersMtx;
+    mutable std::array<std::mutex, 31> mHostReadMutexes;  // shard all reads
     const DebugLevel mDebugLevel;
 };
 }  // namespace
