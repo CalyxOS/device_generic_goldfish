@@ -253,7 +253,6 @@ PRODUCT_PACKAGES += \
     mac80211_create_radios \
     hostapd \
     wpa_supplicant \
-    wifi-regulatory-fw \
 
 # Window Extensions
 $(call inherit-product, $(SRC_TARGET_DIR)/product/window_extensions.mk)
