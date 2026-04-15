@@ -36,6 +36,7 @@ on early-init
     setprop debug.angle.feature_overrides_disabled ${ro.boot.hardware.angle_feature_overrides_disabled}
     setprop vendor.qemu.dev.bootcomplete 0
 
+    write /sys/module/firmware_class/parameters/path /vendor/firmware
     start vendor.dlkm_loader
     exec u:r:modprobe:s0 -- /system/bin/modprobe -a -d /system/lib/modules zram.ko
 
