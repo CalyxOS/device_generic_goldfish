@@ -265,7 +265,6 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.example \
     android.hardware.health.storage-service.default \
     android.hardware.lights-service.example \
-    com.android.hardware.neuralnetworks \
     com.android.hardware.power \
     com.android.hardware.thermal \
     com.android.hardware.vibrator
