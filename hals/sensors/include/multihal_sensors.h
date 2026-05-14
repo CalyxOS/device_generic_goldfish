@@ -98,7 +98,6 @@ private:
         float lastLowLatencyOffBodyDetectValue = 0;
     };
 
-    bool isSensorHandleValid(int sensorHandle) const;
     bool isSensorActive(int sensorHandle) const {
         return m_activeSensorsMask & (1u << sensorHandle);  // m_mtx required
     }
@@ -112,7 +111,7 @@ private:
     void postSensorEventLocked(const Event& event);
     void doPostSensorEventLocked(const SensorInfo& sensor, const Event& event);
     void setAdditionalInfoFrames();
-    void sendAdditionalInfoReport(int sensorHandle);
+    void sendAdditionalInfoReport(const SensorInfo& sensor);
 
     bool qemuSensorListenerThreadImpl(int transportFd);
     void qemuSensorListenerThread();
