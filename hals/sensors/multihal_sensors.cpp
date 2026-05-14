@@ -117,10 +117,15 @@ Return<void> MultihalSensors::debug(const hidl_handle& fd, const hidl_vec<hidl_s
 Return<void> MultihalSensors::getSensorsList_2_1(getSensorsList_2_1_cb _hidl_cb) {
     std::vector<SensorInfo> sensors;
 
-    uint32_t mask = m_availableSensorsMask;
-    for (int i = 0; mask; ++i, mask >>= 1) {
-        if (mask & 1) {
-            sensors.push_back(*getSensorInfoByHandle(i));
+    {
+        std::unique_lock<std::mutex> lock(m_mtx);
+        uint32_t mask = m_availableSensorsMask;
+        for (int i = 0; mask; ++i, mask >>= 1) {
+            if (mask & 1) {
+                if (const SensorInfo* sensor = getSensorInfoByHandle(i)) {
+                    sensors.push_back(*sensor);
+                }
+            }
         }
     }
 
