@@ -151,6 +151,10 @@ Return<Result> MultihalSensors::activate(const int32_t sensorHandle,
         return Result::BAD_VALUE;
     }
 
+    if (!m_halProxyCallback) {
+        return Result::INVALID_OPERATION;
+    }
+
     BatchInfo& batchInfo = m_batchInfo[sensorHandle];
 
     if (enabled) {
@@ -269,6 +273,10 @@ Return<Result> MultihalSensors::batch(const int32_t sensorHandle,
         return Result::BAD_VALUE;
     }
 
+    if (!m_halProxyCallback) {
+        return Result::INVALID_OPERATION;
+    }
+
     if (m_opMode == OperationMode::NORMAL) {
         m_batchInfo[sensorHandle].samplingPeriodNs = samplingPeriodNs;
 
@@ -306,6 +314,10 @@ Return<Result> MultihalSensors::flush(const int32_t sensorHandle) {
         return Result::BAD_VALUE;
     }
 
+    if (!m_halProxyCallback) {
+        return Result::INVALID_OPERATION;
+    }
+
     Event event;
     event.sensorHandle = sensorHandle;
     event.sensorType = SensorType::META_DATA;
@@ -332,6 +344,10 @@ Return<Result> MultihalSensors::injectSensorData_2_1(const Event& event) {
         return Result::INVALID_OPERATION;
     }
 
+    if (!m_halProxyCallback) {
+        return Result::INVALID_OPERATION;
+    }
+
     if (sensor->type != event.sensorType) {
         return Result::BAD_VALUE;
     }
@@ -341,6 +357,10 @@ Return<Result> MultihalSensors::injectSensorData_2_1(const Event& event) {
 }
 
 Return<Result> MultihalSensors::initialize(const sp<IHalProxyCallback>& halProxyCallback) {
+    if (!halProxyCallback) {
+        return Result::BAD_VALUE;
+    }
+
     std::unique_lock<std::mutex> lock(m_mtx);
     m_opMode = OperationMode::NORMAL;
     m_halProxyCallback = halProxyCallback;
@@ -365,6 +385,7 @@ void MultihalSensors::doPostSensorEventLocked(const SensorInfo& sensor,
     const bool isWakeupEvent =
         sensor.flags & static_cast<uint32_t>(SensorFlagBits::WAKE_UP);
 
+    LOG_ALWAYS_FATAL_IF(!m_halProxyCallback);
     m_halProxyCallback->postEvents(
         {event},
         m_halProxyCallback->createScopedWakelock(isWakeupEvent));
@@ -406,6 +427,7 @@ void MultihalSensors::sendAdditionalInfoReport(const SensorInfo& sensor) {
     }
 
     if (!events.empty()) {
+        LOG_ALWAYS_FATAL_IF(!m_halProxyCallback);
         m_halProxyCallback->postEvents(
                 events,
                 m_halProxyCallback->createScopedWakelock(isWakeupEvent));
