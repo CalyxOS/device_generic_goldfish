@@ -269,12 +269,8 @@ Return<Result> MultihalSensors::batch(const int32_t sensorHandle,
     }
 
     std::unique_lock<std::mutex> lock(m_mtx);
-    if (!isSensorActive(sensorHandle)) {
+    if (!(m_availableSensorsMask & (1U << sensorHandle))) {
         return Result::BAD_VALUE;
-    }
-
-    if (!m_halProxyCallback) {
-        return Result::INVALID_OPERATION;
     }
 
     if (m_opMode == OperationMode::NORMAL) {
