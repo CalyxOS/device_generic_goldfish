@@ -355,6 +355,10 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.verified_boot.xml:${TARGET_COPY_OUT_PRODUCT}/etc/permissions/android.software.verified_boot.xml \
     device/generic/goldfish/data/etc/permissions/privapp-permissions-goldfish.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-goldfish.xml \
 
+
+PRODUCT_PACKAGES += \
+    goldfish_excluded_hardware.prebuilt.xml
+
 # Goldfish uses 6.X kernels.
 PRODUCT_ENABLE_UFFD_GC := true
 
