@@ -3,5 +3,3 @@ typeattribute hal_sensors_default unconstrained_vsock_violators;
 ')
 allow hal_sensors_default self:vsock_socket create_socket_perms_no_ioctl;
 allow hal_sensors_default system_server:binder call;
-allow hal_sensors_default system_server_tmpfs:file { read write map };
-
