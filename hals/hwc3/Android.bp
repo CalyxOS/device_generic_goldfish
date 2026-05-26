@@ -48,7 +48,6 @@ cc_binary {
         "libui",
         "libutils",
         "libOpenglSystemCommon",
-        "libui",
     ],
 
     static_libs: [
