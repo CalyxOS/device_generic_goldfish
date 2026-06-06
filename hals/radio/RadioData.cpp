@@ -19,6 +19,8 @@
 #include <format>
 #include <string_view>
 
+#include <android-base/properties.h>
+
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -34,12 +36,33 @@ namespace android {
 namespace hardware {
 namespace radio {
 namespace implementation {
+using data::DataCallFailCause;
 using data::DataProfileInfo;
 using data::PdpProtocolType;
 using data::SetupDataCallResult;
 
 namespace {
-constexpr char kInterfaceName[] = "eth0";
+#ifdef ON_CUTTLEFISH
+const std::string kInterfaceNameTemplate = "buried_eth0";
+#else
+const std::string kInterfaceNameTemplate =
+        ::android::base::GetProperty("ro.boot.qemu.radio.data_interface_name",
+                                     "eth0");
+#endif
+
+bool isSharedInterface() {
+    return kInterfaceNameTemplate.empty() ||
+            kInterfaceNameTemplate.back() != '%';
+}
+
+std::string getInterfaceName(const int id) {
+    if (isSharedInterface()) {
+        return kInterfaceNameTemplate;
+    } else {
+        return kInterfaceNameTemplate.substr(
+                0, kInterfaceNameTemplate.size() - 1) + std::to_string(id - 1);
+    }
+}
 
 std::string_view getProtocolStr(const PdpProtocolType p) {
     using namespace std::literals;
@@ -55,23 +78,28 @@ std::string_view getProtocolStr(const PdpProtocolType p) {
     }
 }
 
-std::string formatCGDCONT(const int cid,
-                          const PdpProtocolType protocol,
-                          const std::string_view apn) {
+std::pair<DataCallFailCause, std::string>
+formatCGDCONT(const int cid,
+              const PdpProtocolType protocol,
+              const std::string_view apn) {
     const std::string_view protocolStr = getProtocolStr(protocol);
     if (protocolStr.empty()) {
-        return FAILURE_V("", "Unexpected protocol: %s", toString(protocol).c_str());
+        return FAILURE_V(std::make_pair(DataCallFailCause::UNKNOWN_PDP_ADDRESS_TYPE, ""),
+                         "Unexpected protocol: %s", toString(protocol).c_str());
     }
 
     if (apn.empty()) {
-        return FAILURE_V("", "%s", "APN is empty");
+        return FAILURE_V(std::make_pair(DataCallFailCause::MISSING_UNKNOWN_APN, ""),
+                         "%s", "APN is empty");
     }
 
-    return std::format("AT+CGDCONT={0:d},\"{1:s}\",\"{2:s}\",,0,0",
-                       cid, protocolStr, apn);
+    return {DataCallFailCause::NONE,
+            std::format("AT+CGDCONT={0:d},\"{1:s}\",\"{2:s}\",,0,0", cid, protocolStr, apn)};
 }
 
-bool setInterfaceState(const char* interfaceName, const bool on) {
+bool setInterfaceState(const int interfaceIndex, const bool on) {
+    const std::string interfaceName = getInterfaceName(interfaceIndex);
+
     const int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
     if (sock < 0) {
         return FAILURE_V(false, "Failed to open interface socket: %s (%d)",
@@ -80,13 +108,13 @@ bool setInterfaceState(const char* interfaceName, const bool on) {
 
     struct ifreq request;
     memset(&request, 0, sizeof(request));
-    strncpy(request.ifr_name, interfaceName, sizeof(request.ifr_name));
+    strncpy(request.ifr_name, interfaceName.c_str(), sizeof(request.ifr_name));
     request.ifr_name[sizeof(request.ifr_name) - 1] = '\0';
 
     if (ioctl(sock, SIOCGIFFLAGS, &request)) {
         ::close(sock);
         return FAILURE_V(false, "Failed to get interface flags for %s: %s (%d)",
-                         interfaceName, strerror(errno), errno);
+                         interfaceName.c_str(), strerror(errno), errno);
     }
 
     if (((request.ifr_flags & IFF_UP) != 0) == on) {
@@ -98,7 +126,7 @@ bool setInterfaceState(const char* interfaceName, const bool on) {
     if (ioctl(sock, SIOCSIFFLAGS, &request)) {
         ::close(sock);
         return FAILURE_V(false, "Failed to set interface flags for %s: %s (%d)",
-                         interfaceName, strerror(errno), errno);
+                         interfaceName.c_str(), strerror(errno), errno);
     }
 
     ::close(sock);
@@ -164,6 +192,49 @@ bool setIpAddr(const char *addr, const int addrSize,
 
     ::close(sock);
     return true;
+}
+
+DataCallFailCause toDataCallFailCause(const RadioError e) {
+    switch (e) {
+    case RadioError::NONE:
+        return DataCallFailCause::NONE;
+
+    case RadioError::INTERNAL_ERR:
+        return DataCallFailCause::MODEM_RESTART;
+
+    case RadioError::REQUEST_NOT_SUPPORTED:
+        return DataCallFailCause::FEATURE_NOT_SUPP;
+
+    case RadioError::RADIO_NOT_AVAILABLE:
+        return DataCallFailCause::RADIO_POWER_OFF;
+
+    case RadioError::SIM_ABSENT:
+    case RadioError::SIM_PIN2:
+    case RadioError::SIM_PUK2:
+    case RadioError::SIM_BUSY:
+    case RadioError::SIM_FULL:
+        return DataCallFailCause::INVALID_SIM_STATE;
+
+    case RadioError::NO_NETWORK_FOUND:
+        return DataCallFailCause::NETWORK_FAILURE;
+
+    case RadioError::NETWORK_REJECT:
+        return DataCallFailCause::OPERATOR_BARRED;
+
+    case RadioError::PASSWORD_INCORRECT:
+        return DataCallFailCause::USER_AUTHENTICATION;
+
+    case RadioError::INVALID_ARGUMENTS:
+    case RadioError::NO_SUCH_ELEMENT:
+        return DataCallFailCause::INVALID_MANDATORY_INFO;
+
+    case RadioError::NO_MEMORY:
+        return DataCallFailCause::INSUFFICIENT_RESOURCES;
+
+    default:
+    case RadioError::GENERIC_FAILURE:
+        return DataCallFailCause::ERROR_UNSPECIFIED;
+    }
 }
 
 } // namespace
@@ -235,29 +306,50 @@ ScopedAStatus RadioData::setupDataCall(const int32_t serial,
                                        const int32_t pduSessionId,
                                        const std::optional<data::SliceInfo>& /*sliceInfo*/,
                                        const bool /*matchAllRuleAllowed*/) {
-    if (!setInterfaceState(kInterfaceName, true)) {
+    const int32_t cid = allocateId(mCallIdAllocator);
+    if (!setInterfaceState(cid, true)) {
+        releaseId(mCallIdAllocator, cid);
         NOT_NULL(mRadioDataResponse)->setupDataCallResponse(
                 makeRadioResponseInfo(serial, FAILURE(RadioError::GENERIC_FAILURE)), {});
         return ScopedAStatus::ok();
     }
 
     static const char* const kFunc = __func__;
-    mAtChannel->queueRequester([this, serial, dataProfileInfo, pduSessionId]
+    mAtChannel->queueRequester([this, serial, cid, dataProfileInfo, pduSessionId]
                                (const AtChannel::RequestPipe requestPipe) -> bool {
         using CmeError = AtResponse::CmeError;
         using CGCONTRDP = AtResponse::CGCONTRDP;
-
         RadioError status;
-        const int32_t cid = allocateId();
 
-        std::string request = formatCGDCONT(cid, dataProfileInfo.protocol,
-                                            dataProfileInfo.apn);
-        if (request.empty()) {
+        SetupDataCallResult setupDataCallResult = {
+            .suggestedRetryTime = -1,
+            .cid = cid,
+            .active = SetupDataCallResult::DATA_CONNECTION_STATUS_ACTIVE,
+            .type = dataProfileInfo.protocol,
+            .ifname = getInterfaceName(cid),
+            .mtuV4 = 1500,
+            .mtuV6 = 1500,
+            .handoverFailureMode = SetupDataCallResult::HANDOVER_FAILURE_MODE_LEGACY,
+            .pduSessionId = pduSessionId,
+        };
+
+        std::string request;
+        std::tie(setupDataCallResult.cause, request) =
+                formatCGDCONT(cid, dataProfileInfo.protocol, dataProfileInfo.apn);
+        if (setupDataCallResult.cause != DataCallFailCause::NONE) {
             status = RadioError::INVALID_ARGUMENTS;
 
-failed:     releaseId(cid);
+failed:     releaseId(mCallIdAllocator, cid);
+            if (setupDataCallResult.cause == DataCallFailCause::NONE) {
+                setupDataCallResult.cause = toDataCallFailCause(status);
+            }
+
+            setupDataCallResult.cid = -1;
+            setupDataCallResult.active = SetupDataCallResult::DATA_CONNECTION_STATUS_INACTIVE;
+            setupDataCallResult.suggestedRetryTime = 10000;
+
             NOT_NULL(mRadioDataResponse)->setupDataCallResponse(
-                    makeRadioResponseInfo(serial, FAILURE(status)), {});
+                    makeRadioResponseInfo(serial, status), setupDataCallResult);
             return status != RadioError::INTERNAL_ERR;
         }
 
@@ -276,18 +368,6 @@ failed:     releaseId(cid);
         } else if (!response->holds<AtResponse::OK>()) {
             response->unexpected(FAILURE_DEBUG_PREFIX, kFunc);
         }
-
-        SetupDataCallResult setupDataCallResult = {
-            .suggestedRetryTime = -1,
-            .cid = cid,
-            .active = SetupDataCallResult::DATA_CONNECTION_STATUS_ACTIVE,
-            .type = dataProfileInfo.protocol,
-            .ifname = kInterfaceName,
-            .mtuV4 = 1500,
-            .mtuV6 = 1500,
-            .handoverFailureMode = SetupDataCallResult::HANDOVER_FAILURE_MODE_LEGACY,
-            .pduSessionId = pduSessionId,
-        };
 
         request = std::format("AT+CGCONTRDP={0:d}", cid);
         response =
@@ -356,7 +436,7 @@ ScopedAStatus RadioData::deactivateDataCall(
         const auto i = mDataCalls.find(cid);
         if (i != mDataCalls.end()) {
             mDataCalls.erase(i);
-            mIdAllocator.put(cid);
+            mCallIdAllocator.put(cid);
             removed = true;
         } else {
             removed = false;
@@ -364,8 +444,8 @@ ScopedAStatus RadioData::deactivateDataCall(
         empty = mDataCalls.empty();
     }
 
-    if (empty) {
-        setInterfaceState(kInterfaceName, false);
+    if (!isSharedInterface() || empty) {
+        setInterfaceState(cid, false);
     }
 
     if (removed) {
@@ -405,11 +485,19 @@ ScopedAStatus RadioData::cancelHandover(const int32_t serial,
 }
 
 ScopedAStatus RadioData::startKeepalive(const int32_t serial,
-                                        const data::KeepaliveRequest& /*keepalive*/) {
-    const int32_t sessionHandle = allocateId();
+                                        const data::KeepaliveRequest& keepaliveReq) {
+    const RadioError keepAliveReqCheck = validateKeepaliveRequest(keepaliveReq);
+    if (keepAliveReqCheck != RadioError::NONE) {
+        NOT_NULL(mRadioDataResponse)->startKeepaliveResponse(
+            makeRadioResponseInfo(serial, keepAliveReqCheck), {});
+        return ScopedAStatus::ok();
+    }
+
+    int32_t sessionHandle;
 
     {
         std::lock_guard<std::mutex> lock(mMtx);
+        sessionHandle = mSessionIdAllocator.get();
         mKeepAliveSessions.insert(sessionHandle);
     }
 
@@ -430,16 +518,36 @@ ScopedAStatus RadioData::stopKeepalive(const int32_t serial,
     bool removed;
     {
         std::lock_guard<std::mutex> lock(mMtx);
-        removed = mKeepAliveSessions.erase(sessionHandle) > 0;
-    }
-
-    if (removed) {
-        releaseId(sessionHandle);
+        if (mKeepAliveSessions.erase(sessionHandle) > 0) {
+            mSessionIdAllocator.put(sessionHandle);
+            removed = true;
+        } else {
+            removed = false;
+        }
     }
 
     NOT_NULL(mRadioDataResponse)->stopKeepaliveResponse(
         makeRadioResponseInfo(serial, removed ?
             RadioError::NONE : FAILURE(RadioError::INVALID_ARGUMENTS)));
+    return ScopedAStatus::ok();
+}
+
+ScopedAStatus RadioData::setUserDataEnabled(int32_t serial, bool /*enabled*/) {
+    NOT_NULL(mRadioDataResponse)->setUserDataEnabledResponse(
+        makeRadioResponseInfoUnsupported(serial, FAILURE_DEBUG_PREFIX, __func__));
+    return ScopedAStatus::ok();
+}
+
+ScopedAStatus RadioData::setUserDataRoamingEnabled(int32_t serial, bool /*enabled*/) {
+    NOT_NULL(mRadioDataResponse)->setUserDataRoamingEnabledResponse(
+        makeRadioResponseInfoUnsupported(serial, FAILURE_DEBUG_PREFIX, __func__));
+    return ScopedAStatus::ok();
+}
+
+ScopedAStatus RadioData::notifyImsDataNetwork(int32_t serial,
+                                              const data::ImsDataNetworkInfo& /*info*/) {
+    NOT_NULL(mRadioDataResponse)->notifyImsDataNetworkResponse(
+        makeRadioResponseInfoNOP(serial));
     return ScopedAStatus::ok();
 }
 
@@ -461,14 +569,42 @@ ScopedAStatus RadioData::setResponseFunctions(
     return ScopedAStatus::ok();
 }
 
-int32_t RadioData::allocateId() {
+int32_t RadioData::allocateId(IdAllocator& allocator) {
     std::lock_guard<std::mutex> lock(mMtx);
-    return mIdAllocator.get();
+    return allocator.get();
 }
 
-void RadioData::releaseId(const int32_t cid) {
+void RadioData::releaseId(IdAllocator& allocator, const int32_t cid) {
     std::lock_guard<std::mutex> lock(mMtx);
-    mIdAllocator.put(cid);
+    allocator.put(cid);
+}
+
+RadioError RadioData::validateKeepaliveRequest(const data::KeepaliveRequest& keepaliveReq) const {
+    using data::KeepaliveRequest;
+
+    switch (keepaliveReq.type) {
+    case KeepaliveRequest::TYPE_NATT_IPV4:
+        if ((keepaliveReq.sourceAddress.size() != 4) || (keepaliveReq.destinationAddress.size() != 4)) {
+            return RadioError::INVALID_ARGUMENTS;
+        }
+        break;
+
+    case KeepaliveRequest::TYPE_NATT_IPV6:
+        if ((keepaliveReq.sourceAddress.size() != 16) || (keepaliveReq.destinationAddress.size() != 16)) {
+            return RadioError::INVALID_ARGUMENTS;
+        }
+        break;
+
+    default:
+        return RadioError::REQUEST_NOT_SUPPORTED;
+    }
+
+    std::lock_guard<std::mutex> lock(mMtx);
+    if (!mDataCalls.count(keepaliveReq.cid)) {
+        return RadioError::INVALID_ARGUMENTS;
+    }
+
+    return RadioError::NONE;
 }
 
 std::vector<SetupDataCallResult> RadioData::getDataCalls() const {

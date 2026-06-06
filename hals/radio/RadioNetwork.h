@@ -99,6 +99,11 @@ struct RadioNetwork : public network::BnRadioNetwork {
     ScopedAStatus setSatellitePlmn(int32_t serial, const std::vector<std::string>& carrierPlmnArray, const std::vector<std::string>& allSatellitePlmnArray) override;
     ScopedAStatus setSatelliteEnabledForCarrier(int32_t serial, bool satelliteEnabled) override;
     ScopedAStatus isSatelliteEnabledForCarrier(int32_t serial) override;
+    ScopedAStatus getSupportedNetworkAlertCategories(int32_t serial) override;
+
+    ScopedAStatus setSatelliteNetworkInfo(int32_t serial, const network::SatelliteNetworkInfo& satelliteNetworkInfo) override;
+    ScopedAStatus enablePrioritizedNetworkScan(int32_t serial, const network::PrioritizedNetworkScanRequest& scanRequest) override;
+    ScopedAStatus disablePrioritizedNetworkScan(int32_t serial) override;
 
     void atResponseSink(const AtResponsePtr& response);
     void handleUnsolicited(const AtResponse::CFUN&);
@@ -117,6 +122,11 @@ struct RadioNetwork : public network::BnRadioNetwork {
             const std::shared_ptr<network::IRadioNetworkIndication>& radioNetworkIndication) override;
 
 private:
+    static RadioError validateSignalStrengthReportingCriteria(
+            const std::vector<network::SignalThresholdInfo>& signalThresholdInfos);
+    static RadioError validateNetworkScanRequest(const network::NetworkScanRequest&);
+    void sendCellInfoList();
+
     const std::shared_ptr<AtChannel> mAtChannel;
     AtChannel::Conversation mAtConversation;
     std::shared_ptr<network::IRadioNetworkResponse> mRadioNetworkResponse;
@@ -131,6 +141,7 @@ private:
     AtResponse::CTZV    mCtzv;
     int64_t             mCtzvTimestamp;
     modem::RadioState   mRadioState = modem::RadioState::OFF;
+    network::UsageSetting mUsageSetting = network::UsageSetting::VOICE_CENTRIC;
     int                 mPrimaryBandwidth = 0;
     int                 mSecondaryBandwidth = 0;
     bool                mNullCipherAndIntegrityEnabled = false;
@@ -138,6 +149,7 @@ private:
     bool                mSecurityAlgorithmsUpdatedEnabled = false;
     bool                mIsNrDualConnectivityEnabled = true;
     bool                mIsN1ModeEnabled = false;
+    bool                mBarringInfoChanged = false;
 };
 
 }  // namespace implementation

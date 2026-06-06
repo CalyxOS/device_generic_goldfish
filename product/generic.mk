@@ -45,6 +45,11 @@ PRODUCT_PACKAGES += \
     hwservicemanager \
     android.hidl.allocator@1.0-service
 
+# `ro.adb.has_usb=0` disables starting adbd on userdebug builds very-very early (it is flaky
+# that early because emulators don't have USB). We will start adbd on our side "over USB" later
+# (see `ranchu-adb-start` in `init/init.ranchu.rc`).
+# The right way to configure adbd on emulators is through vsock (b/402444824).
+PRODUCT_SYSTEM_EXT_PROPERTIES += ro.adb.has_usb=0
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.control_privapp_permissions=enforce \
@@ -54,6 +59,8 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.audio.tinyalsa.period_size_multiplier=2 \
     ro.hardware.audio.tinyalsa.host_latency_ms=80 \
     ro.hardware.power=ranchu \
+    ro.hardware.virtual_device=1 \
+    ro.hw_timeout_multiplier=3 \
     ro.incremental.enable=yes \
     ro.logd.size=1M \
     ro.kernel.qemu=1 \
@@ -69,6 +76,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     debug.stagefright.c2inputsurface=-1 \
     debug.stagefright.ccodec=4 \
     graphics.gpu.profiler.support=false \
+    media.c2.hal.selection=aidl \
     persist.sys.zram_enabled=1 \
     wifi.direct.interface=p2p-dev-wlan0 \
     wifi.interface=wlan0 \
@@ -88,11 +96,7 @@ PRODUCT_PACKAGES += \
     android.hardware.graphics.composer3-service.ranchu \
     toybox_vendor \
     android.hardware.wifi-service \
-    android.hardware.media.c2@1.0-service-goldfish \
-    libcodec2_goldfish_vp8dec \
-    libcodec2_goldfish_vp9dec \
-    libcodec2_goldfish_avcdec \
-    libcodec2_goldfish_hevcdec \
+    android.hardware.media.c2-service-goldfish \
     sh_vendor \
     local_time.default \
     SdkSetup \
@@ -101,13 +105,14 @@ PRODUCT_PACKAGES += \
     libGoldfishProfiler \
     dlkm_loader
 
-ifneq ($(filter %_minigbm, $(TARGET_PRODUCT)),)
-PRODUCT_VENDOR_PROPERTIES += ro.hardware.gralloc=minigbm
+# include minigbm regardless
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator-service.minigbm \
     mapper.minigbm
+
+ifneq ($(filter %_minigbm, $(TARGET_PRODUCT)),)
+PRODUCT_VENDOR_PROPERTIES += ro.hardware.gralloc=minigbm
 else
-PRODUCT_VENDOR_PROPERTIES += ro.hardware.gralloc=ranchu
 PRODUCT_PACKAGES += android.hardware.graphics.allocator-service.ranchu
 endif
 
@@ -200,9 +205,8 @@ ifneq ($(EMULATOR_VENDOR_NO_CAMERA),true)
 PRODUCT_SOONG_NAMESPACES += \
     hardware/google/camera/devices/EmulatedCamera \
 
-ifneq ($(filter %_minigbm, $(TARGET_PRODUCT)),)
 PRODUCT_PACKAGES += android.hardware.camera.provider.ranchu_minigbm
-else
+ifeq ($(filter %_minigbm, $(TARGET_PRODUCT)),)
 PRODUCT_PACKAGES += android.hardware.camera.provider.ranchu
 endif
 
@@ -218,7 +222,8 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     emu_camera_back.json \
     emu_camera_front.json \
-    emu_camera_depth.json
+    emu_camera_depth.json \
+    emu_camera_main.json
 endif
 
 ifneq ($(EMULATOR_VENDOR_NO_SOUND),true)
@@ -249,6 +254,7 @@ PRODUCT_PACKAGES += \
     mac80211_create_radios \
     hostapd \
     wpa_supplicant \
+    wifi-regulatory-fw \
 
 # Window Extensions
 $(call inherit-product, $(SRC_TARGET_DIR)/product/window_extensions.mk)
@@ -261,7 +267,6 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.example \
     android.hardware.health.storage-service.default \
     android.hardware.lights-service.example \
-    com.android.hardware.neuralnetworks \
     com.android.hardware.power \
     com.android.hardware.thermal \
     com.android.hardware.vibrator
@@ -283,14 +288,26 @@ else
 CODECS_PERFORMANCE_C2_PROFILE := codecs_performance_c2_arm64.xml
 endif
 
+ifeq ($(PRODUCT_IS_DESKTOP_SDK),true)
+PRODUCT_COPY_FILES += \
+    device/generic/goldfish/input/QEMU_Virtio_Keyboard_generic.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/QEMU_Virtio_Keyboard.idc \
+    device/generic/goldfish/input/qwerty2_generic.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/qwerty2.idc
+else
+PRODUCT_COPY_FILES += \
+    device/generic/goldfish/input/QEMU_Virtio_Keyboard.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/QEMU_Virtio_Keyboard.idc \
+    device/generic/goldfish/input/qwerty2.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/qwerty2.idc
+endif
+
 PRODUCT_COPY_FILES += \
     frameworks/av/media/libstagefright/data/media_codecs_google_audio.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_audio.xml \
     frameworks/av/media/libstagefright/data/media_codecs_google_telephony.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_google_telephony.xml \
-    device/generic/goldfish/codecs/media/profiles.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
     device/generic/goldfish/codecs/media/codecs_google_video_default.xml:${TARGET_COPY_OUT_VENDOR}/etc/media_codecs_google_video.xml \
     device/generic/goldfish/codecs/media/codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
     device/generic/goldfish/codecs/media/$(CODECS_PERFORMANCE_C2_PROFILE):$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs_performance_c2.xml \
 
+ifneq ($(EMULATOR_VENDOR_NO_MEDIA_PROFILES),true)
+PRODUCT_COPY_FILES += device/generic/goldfish/codecs/media/profiles.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
+endif
 
 PRODUCT_COPY_FILES += \
     device/generic/goldfish/data/empty_data_disk:data/empty_data_disk \
@@ -300,6 +317,7 @@ PRODUCT_COPY_FILES += \
     device/generic/goldfish/emulator-info.txt:data/misc/emulator/version.txt \
     device/generic/goldfish/data/etc/local.prop:data/local.prop \
     device/generic/goldfish/init/init.adb-setup.ranchu.sh:$(TARGET_COPY_OUT_SYSTEM_EXT)/bin/init.adb-setup.ranchu.sh \
+    device/generic/goldfish/init/init.adb-start.ranchu.sh:$(TARGET_COPY_OUT_SYSTEM_EXT)/bin/init.adb-start.ranchu.sh \
     device/generic/goldfish/init/init.device-state.ranchu.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.device-state.ranchu.sh \
     device/generic/goldfish/init/init.net.ranchu.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.net.ranchu.sh \
     device/generic/goldfish/init/init.setup.ranchu.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.setup.ranchu.sh \
@@ -307,7 +325,6 @@ PRODUCT_COPY_FILES += \
     device/generic/goldfish/init/init.system_ext.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/init.system_ext.rc \
     device/generic/goldfish/init/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
     device/generic/goldfish/input/virtio_input_rotary.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/virtio_input_rotary.idc \
-    device/generic/goldfish/input/qwerty2.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/qwerty2.idc \
     device/generic/goldfish/input/qwerty2.kcm:$(TARGET_COPY_OUT_VENDOR)/usr/keychars/qwerty2.kcm \
     device/generic/goldfish/input/qwerty2.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/qwerty2.kl \
     device/generic/goldfish/input/virtio_input_multi_touch_1.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/virtio_input_multi_touch_1.idc \
@@ -332,14 +349,20 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
     frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml \
-    frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_4.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
     frameworks/native/data/etc/android.software.vulkan.deqp.level-latest.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.vulkan.deqp.level.xml \
     frameworks/native/data/etc/android.software.opengles.deqp.level-latest.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.opengles.deqp.level.xml \
     frameworks/native/data/etc/android.software.autofill.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.autofill.xml \
     frameworks/native/data/etc/android.software.verified_boot.xml:${TARGET_COPY_OUT_PRODUCT}/etc/permissions/android.software.verified_boot.xml \
     device/generic/goldfish/data/etc/permissions/privapp-permissions-goldfish.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-goldfish.xml \
 
+
+PRODUCT_PACKAGES += \
+    goldfish_excluded_hardware.prebuilt.xml
+
 # Goldfish uses 6.X kernels.
 PRODUCT_ENABLE_UFFD_GC := true
 
 PRODUCT_ENFORCE_SELINUX_TREBLE_LABELING := true
+
+PRODUCT_COMPRESSED_APEX := false

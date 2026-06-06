@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#pragma once
+
 #include <linux/types.h>
 #include <stdint.h>
 
-#ifndef GOLDFISH_COMMON_GOLDFISH_DEFS_H
-#define GOLDFISH_COMMON_GOLDFISH_DEFS_H
+namespace goldfish::media::c2 {
 
 enum class MediaCodecType : __u8 {
     VP8Codec = 0,
@@ -42,6 +43,49 @@ enum class MediaOperation : __u8 {
     Reset = 5,
     SendMetadata = 6,
     Max = 7,
+};
+
+enum class RenderMode : uint8_t {
+    RENDER_BY_HOST_GPU = 1,
+    RENDER_BY_GUEST_CPU = 2,
+};
+
+// Color aspects. These are ISO values and are meant to detect changes in
+// aspects to avoid converting them to C2 values for each frame
+struct VuiColorAspects {
+    uint8_t primaries = 2;
+    uint8_t transfer = 2;
+    uint8_t coeffs = 2;
+    uint8_t fullRange = 0;
+
+    bool operator==(const VuiColorAspects &o) const {
+        return primaries == o.primaries && transfer == o.transfer &&
+                coeffs == o.coeffs && fullRange == o.fullRange;
+    }
+};
+
+struct GfInitResult {
+    uint64_t host_handle;
+    int ret;
+};
+
+struct GfResult {
+    int ret;
+    uint64_t bytesProcessed;
+};
+
+struct GfImage {
+    const uint8_t *data;
+    uint32_t width;
+    uint32_t height;
+    uint64_t pts; // presentation time stamp
+    uint64_t color_primaries;
+    uint64_t color_range;
+    uint64_t color_trc;
+    uint64_t colorspace;
+    // on success, |ret| will indicate the size of |data|.
+    // If failed, |ret| will contain some negative error code.
+    int ret;
 };
 
 // This class will abstract away the knowledge required to send media codec data
@@ -107,4 +151,4 @@ class GoldfishMediaTransport {
 
 __u64 goldfish_create_media_metadata(MediaCodecType codecType, __u64 metadata);
 
-#endif
+}  // namespace goldfish::media::c2

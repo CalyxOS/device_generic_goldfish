@@ -13,8 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+#pragma once
+
 #include <cutils/native_handle.h>
-#include <SimpleC2Interface.h>
+#include <C2Buffer.h>
+
+namespace goldfish::media::c2 {
 
 uint32_t getColorBufferHandle(native_handle_t const* handle);
-uint64_t getClientUsage(const std::shared_ptr<C2BlockPool> &pool);
+uint64_t getClientUsage(C2BlockPool& pool);
+
+}  // namespace goldfish::media::c2

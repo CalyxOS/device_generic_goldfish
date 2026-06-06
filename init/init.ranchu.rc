@@ -16,6 +16,8 @@ on early-init
     setprop ro.cpuvulkan.version ${ro.boot.qemu.cpuvulkan.version}
     setprop ro.hardware.egl ${ro.boot.hardwareegl:-emulation}
     setprop ro.hardware.vulkan ${ro.boot.hardware.vulkan}
+    # gralloc could be minigbm, default ranchu
+    setprop ro.hardware.gralloc ${ro.boot.hardware.gralloc:-ranchu}
     setprop ro.opengles.version ${ro.boot.opengles.version}
     setprop dalvik.vm.heapsize ${ro.boot.dalvik.vm.heapsize:-192m}
     setprop dalvik.vm.checkjni ${ro.boot.dalvik.vm.checkjni}
@@ -34,6 +36,7 @@ on early-init
     setprop debug.angle.feature_overrides_disabled ${ro.boot.hardware.angle_feature_overrides_disabled}
     setprop vendor.qemu.dev.bootcomplete 0
 
+    write /sys/module/firmware_class/parameters/path /vendor/firmware
     start vendor.dlkm_loader
     exec u:r:modprobe:s0 -- /system/bin/modprobe -a -d /system/lib/modules zram.ko
 
@@ -86,6 +89,9 @@ on boot
     # Create an unused USB gadget to allow sysfs testing
     mkdir /config/usb_gadget/g1 0770 root root
 
+on sys-boot-completed-set
+    start ranchu-adb-start
+
 service vendor.dlkm_loader /vendor/bin/dlkm_loader
     class main
     user root
@@ -99,6 +105,12 @@ service ranchu-adb-setup /system_ext/bin/init.adb-setup.ranchu.sh
     stdio_to_kmsg
     disabled
     oneshot
+
+service ranchu-adb-start /system_ext/bin/init.adb-start.ranchu.sh
+    user root
+    group shell
+    oneshot
+    disabled
 
 service ranchu-device-state /vendor/bin/init.device-state.ranchu.sh
     user root
@@ -130,7 +142,6 @@ on property:dev.bootcomplete=1 && property:vendor.qemu.dev.bootcomplete=0
     setprop vendor.qemu.dev.bootcomplete 1
     start qemu-props-bootcomplete
     start ranchu-setup
-    start ranchu-adb-setup
 
 on post-fs-data && property:ro.boot.qemu.virtiowifi=1
     start ranchu-net
@@ -146,6 +157,38 @@ service qemu-props /vendor/bin/qemu-props
     group root
     oneshot
     disabled
+
+service vendor.graphics.allocator /vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm
+    override
+    class hal animation
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ServiceCapacityLow
+    disabled
+
+service vendor.graphics.allocator.ranchu /vendor/bin/hw/android.hardware.graphics.allocator-service.ranchu
+    override
+    class hal animation
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ServiceCapacityLow
+    disabled
+
+on property:ro.hardware.gralloc=minigbm
+    start vendor.graphics.allocator
+    start vendor.camera-provider-ranchu.minigbm
+
+on property:ro.hardware.gralloc=ranchu
+    start vendor.graphics.allocator.ranchu
+    start vendor.camera-provider-ranchu
+
+on property:ro.hardware.gralloc=
+    start vendor.graphics.allocator.ranchu
+    start vendor.camera-provider-ranchu
 
 service qemu-props-bootcomplete /vendor/bin/qemu-props "bootcomplete"
     user root

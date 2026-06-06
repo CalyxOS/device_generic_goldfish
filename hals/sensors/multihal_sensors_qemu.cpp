@@ -62,7 +62,7 @@ bool MultihalSensors::setSensorsReportingImpl(SensorsTransport& st,
                        getQemuSensorNameByHandle(sensorHandle),
                        (enabled ? 1 : 0));
 
-    if (st.Send(buffer, len) < 0) {
+    if (st.Send(CONTROL, buffer, len) < 0) {
         ALOGE("%s:%d: send for %s failed", __func__, __LINE__, st.Name());
         return false;
     } else {
@@ -87,7 +87,7 @@ bool MultihalSensors::setAllSensorsReporting(SensorsTransport& st,
 bool MultihalSensors::setSensorsGuestTime(SensorsTransport& st, const int64_t value) {
     char buffer[64];
     int len = snprintf(buffer, sizeof(buffer), "time:%" PRId64, value);
-    if (st.Send(buffer, len) < 0) {
+    if (st.Send(CONTROL, buffer, len) < 0) {
         ALOGE("%s:%d: send for %s failed", __func__, __LINE__, st.Name());
         return false;
     } else {
@@ -99,7 +99,7 @@ bool MultihalSensors::setSensorsUpdateIntervalMs(SensorsTransport& st,
                                                  const uint32_t intervalMs) {
     char buffer[64];
     const int len = snprintf(buffer, sizeof(buffer), "set-delay:%u", intervalMs);
-    if (st.Send(buffer, len) < 0) {
+    if (st.Send(CONTROL, buffer, len) < 0) {
         ALOGE("%s:%d: send for %s failed", __func__, __LINE__, st.Name());
         return false;
     } else {
@@ -114,10 +114,12 @@ double MultihalSensors::randomError(float lo, float hi) {
 
 void MultihalSensors::parseQemuSensorEventLocked(QemuSensorsProtocolState* state) {
     char buf[256];
-    const int len = m_sensorsTransport->Receive(buf, sizeof(buf) - 1);
+    const int len = m_sensorsTransport->Receive(DATA, buf, sizeof(buf) - 1);
     if (len < 0) {
         ALOGE("%s:%d: receive for %s failed", __func__, __LINE__, m_sensorsTransport->Name());
+        return;
     }
+
     const int64_t nowNs = ::android::elapsedRealtimeNano();
     buf[len] = 0;
     const char* end = buf + len;
@@ -338,9 +340,18 @@ void MultihalSensors::parseQemuSensorEventLocked(QemuSensorsProtocolState* state
     } else if (const char* values = testPrefix(buf, end, "heading", ':')) {
         float azimuthRad;
         if (sscanf(values, "%f", &azimuthRad) == 1) {
-            const int azimuthDeg = int(azimuthRad / M_PI * 180.0 + 0.5f);
-            payload->data[0] = float((azimuthDeg + 360) % 360);
-            payload->data[1] = 10.0f; // precision
+            const int azimuthDeg = (int(azimuthRad / M_PI * 180.0 + 0.5f) + 360) % 360;
+            if (azimuthDeg != state->headingAzimuthDeg) {
+                payload->data[0] = float(azimuthDeg);
+                payload->data[1] = 10.0f; // precision
+
+                event.timestamp = nowNs + state->timeBiasNs;
+                event.sensorHandle = kSensorHandleHeading;
+                event.sensorType = static_cast<SensorType>(42);
+                postSensorEventLocked(event);
+                state->headingAzimuthDeg = azimuthDeg;
+            }
+
             parsed = true;
         }
     } else if (const char* values = testPrefix(buf, end, "guest-sync", ':')) {
@@ -355,6 +366,18 @@ void MultihalSensors::parseQemuSensorEventLocked(QemuSensorsProtocolState* state
         }
     } else if (testPrefix(buf, end, "sync", ':')) {
         parsed = true;
+    } else if (const char* values = testPrefix(buf, end, "low-latency-off-body-detect", ':')) {
+      if (sscanf(values, "%f", &payload->scalar) == 1){
+        if (!approximatelyEqual(state->lastLowLatencyOffBodyDetectValue,
+                                payload->scalar, 0.001)) {
+          event.timestamp = nowNs + state->timeBiasNs;
+          event.sensorHandle = kSensorHandleLowLatencyOffBodyDetect;
+          event.sensorType = SensorType::LOW_LATENCY_OFFBODY_DETECT;
+          postSensorEventLocked(event);
+          state->lastLowLatencyOffBodyDetectValue = payload->scalar;
+        }
+        parsed = true;
+      }
     }
 
     if (!parsed) {

@@ -686,14 +686,34 @@ ndk::ScopedAStatus ComposerClient::startHdcpNegotiation(int64_t displayId,
     const aidl::android::hardware::drm::HdcpLevels& /*levels*/) {
     DEBUG_LOG("%s", __FUNCTION__);
 
-    GET_DISPLAY_OR_RETURN_ERROR();
+    ndk::ScopedAStatus status;
+    std::shared_ptr<Display> display = getDisplay(displayId);                \
+    if (display == nullptr) {                                                \
+        ALOGE("%s failed to get display:%" PRIu64, __FUNCTION__, displayId); \
+        status = ToBinderStatus(HWC3::Error::BadDisplay);                      \
+    } else {
+        status = ToBinderStatus(HWC3::Error::Unsupported);
+    }
 
-    return ToBinderStatus(HWC3::Error::Unsupported);
+    // async call must report error via callback
+    constexpr drm::HdcpLevels kErrorHdcp = {.connectedLevel = drm::HdcpLevel::HDCP_UNKNOWN,
+                                            .maxLevel = drm::HdcpLevel::HDCP_UNKNOWN};
+    mCallbacks->onHdcpLevelsChanged(displayId, kErrorHdcp);
+    return status;
 }
 
 ndk::ScopedAStatus ComposerClient::getLuts(int64_t displayId,
         const std::vector<Buffer>&,
         std::vector<Luts>*) {
+    DEBUG_LOG("%s", __FUNCTION__);
+
+    GET_DISPLAY_OR_RETURN_ERROR();
+
+    return ToBinderStatus(HWC3::Error::Unsupported);
+}
+
+ndk::ScopedAStatus ComposerClient::getDisplayKnownVsyncSample(
+        int64_t displayId, VsyncSample* /*sample*/) {
     DEBUG_LOG("%s", __FUNCTION__);
 
     GET_DISPLAY_OR_RETURN_ERROR();
@@ -770,6 +790,8 @@ void ComposerClient::executeDisplayCommand(CommandResultWriter& commandResults,
     DISPATCH_DISPLAY_COMMAND(displayCommand, commandResults, *display, colorTransformMatrix,
                              SetColorTransform);
     DISPATCH_DISPLAY_COMMAND(displayCommand, commandResults, *display, brightness, SetBrightness);
+    DISPATCH_DISPLAY_COMMAND(displayCommand, commandResults, *display,
+                             activeConfig, SetActiveConfig);
     DISPATCH_DISPLAY_COMMAND(displayCommand, commandResults, *display, clientTarget,
                              SetClientTarget);
     DISPATCH_DISPLAY_COMMAND(displayCommand, commandResults, *display, virtualDisplayOutputBuffer,
@@ -845,6 +867,21 @@ void ComposerClient::executeDisplayCommandSetBrightness(CommandResultWriter& com
         commandResults.addError(error);
     }
 }
+
+
+void ComposerClient::executeDisplayCommandSetActiveConfig(
+    CommandResultWriter& commandResults, Display& display,
+    ActiveConfigCommand activeConfig) {
+  DEBUG_LOG("%s display:%" PRIu64 " config:%" PRIu32, __FUNCTION__,
+            display.getId(), activeConfig.configId);
+
+  auto error = display.setActiveConfig(activeConfig.configId);
+  if (error != HWC3::Error::None) {
+    LOG_DISPLAY_COMMAND_ERROR(display, error);
+    commandResults.addError(error);
+  }
+}
+
 
 void ComposerClient::executeDisplayCommandSetClientTarget(CommandResultWriter& commandResults,
                                                           Display& display,

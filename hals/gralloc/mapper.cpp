@@ -123,6 +123,48 @@ int waitFenceFd(const int fd, const char* logname) {
     }
 }
 
+constexpr uint32_t kLockedForWriting = uint32_t(1) << 31U;
+constexpr uint32_t kLockedForReadingMask = kLockedForWriting - 1U;
+
+bool tryLockStateForWriting(std::atomic<uint32_t>& lockedState, const bool alsoReading) {
+    uint32_t expected = 0;
+    const uint32_t desired = kLockedForWriting | (alsoReading ? 1U : 0U);
+    return lockedState.compare_exchange_strong(expected, desired,
+                                               std::memory_order_acquire,
+                                               std::memory_order_relaxed);
+}
+
+bool tryLockStateForReading(std::atomic<uint32_t>& lockedState) {
+    uint32_t current = lockedState.load(std::memory_order_relaxed);
+    while (true) {
+        if (current & kLockedForWriting) {
+            return false;
+        }
+
+        if (lockedState.compare_exchange_weak(current, current + 1U,
+                                              std::memory_order_acquire,
+                                              std::memory_order_relaxed)) {
+            return true;
+        }
+    }
+}
+
+void unlockState(std::atomic<uint32_t>& lockedState, uint32_t current) {
+    if (current & kLockedForWriting) {
+        lockedState.store(0, std::memory_order_release);
+    } else {
+        while (true) {
+            LOG_ALWAYS_FATAL_IF(!current);
+
+            if (lockedState.compare_exchange_weak(current, current - 1,
+                                                  std::memory_order_release,
+                                                  std::memory_order_relaxed)) {
+                return;
+            }
+        }
+    }
+}
+
 const AIMapper_MetadataTypeDescription kMetadataTypeDescriptionList[] = {
     {
         .metadataType = {
@@ -292,6 +334,14 @@ const AIMapper_MetadataTypeDescription kMetadataTypeDescriptionList[] = {
         .isGettable = true,
         .isSettable = false,
     },
+    {
+        .metadataType = {
+            .name = kStandardMetadataTypeStr,
+            .value = static_cast<int64_t>(StandardMetadataType::SMPTE2094_50),
+        },
+        .isGettable = true,
+        .isSettable = true,
+    },
 };
 
 struct GoldfishMapper {
@@ -445,9 +495,16 @@ private:
             ALOGD("%s:%d: id=%" PRIu64, __func__, __LINE__, getID(*cb));
         }
 
-        if (cb->hostHandle && (cb->lockedUsage & kCPU_WRITE_MASK)) {
-            flushToHost(*cb);
+        if (const uint32_t lockState = cb->lockState.load(std::memory_order_acquire)) {
+            if (lockState & kLockedForWriting) {
+                ALOGW("%s:%d: a write lock leaked, id=%" PRIu64, __func__, __LINE__, getID(*cb));
+                flushToHost(*cb);
+            } else {
+                ALOGW("%s:%d: %u read locks leaked, id=%" PRIu64, __func__, __LINE__,
+                      lockState, getID(*cb));
+            }
         }
+
         GoldfishAddressSpaceBlock::memoryUnmap(cb->getBufferPtr(),
                                                cb->mmapedSize);
         native_handle_close(cb);
@@ -477,11 +534,6 @@ private:
         }
 
         const CbExternalMetadata& metadata = getExternalMetadata(*cb);
-        if (cb->lockedUsage) {
-            return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64,
-                             "BAD_BUFFER(lockedUsage)", metadata.bufferID);
-        }
-
         if ((accessRegion.left < 0) ||
                 (accessRegion.top < 0) ||
                 (accessRegion.bottom < accessRegion.top) ||
@@ -500,14 +552,25 @@ private:
                              "BAD_VALUE(accessRegion)", metadata.bufferID);
         }
 
-        const uint8_t cpuUsage = uncheckedUsage & cb->usage & (kCPU_READ_MASK | kCPU_WRITE_MASK);
-        if (cpuUsage == 0) {
-            return FAILURE_V(AIMAPPER_ERROR_BAD_VALUE, "%s: id=%" PRIu64,
-                             "BAD_VALUE(uncheckedUsage)", metadata.bufferID);
-        }
         if ((acquireFence >= 0) && waitFenceFd(acquireFence, __func__)) {
             return FAILURE_V(AIMAPPER_ERROR_NO_RESOURCES, "%s: id=%" PRIu64,
                              "NO_RESOURCES(acquireFence)", metadata.bufferID);
+        }
+
+        const uint8_t cpuUsage = uncheckedUsage & cb->usage & (kCPU_READ_MASK | kCPU_WRITE_MASK);
+        if (cpuUsage & kCPU_WRITE_MASK) {
+            if (!tryLockStateForWriting(cb->lockState, (cpuUsage & kCPU_READ_MASK) != 0)) {
+                return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64,
+                                 "BAD_BUFFER(tryLockBufferForWriting)", metadata.bufferID);
+            }
+        } else if (cpuUsage & kCPU_READ_MASK) {
+            if (!tryLockStateForReading(cb->lockState)) {
+                return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64,
+                                 "BAD_BUFFER(tryLockBufferForReading)", metadata.bufferID);
+            }
+        } else {
+            return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64,
+                             "BAD_BUFFER(uncheckedUsage)", metadata.bufferID);
         }
 
         if (mDebugLevel >= DebugLevel::LOCK) {
@@ -517,14 +580,14 @@ private:
                   accessRegion.top, accessRegion.right, accessRegion.bottom);
         }
 
-        if (cb->hostHandle) {
+        if (cb->hostHandle && (cpuUsage & kCPU_READ_MASK)) {
             const AIMapper_Error e = readFromHost(*cb);
             if (e != AIMAPPER_ERROR_NONE) {
+                unlockState(cb->lockState, cb->lockState.load(std::memory_order_acquire));
                 return e;
             }
         }
 
-        cb->lockedUsage = cpuUsage;
         *outData = cb->getBufferPtr();
         return AIMAPPER_ERROR_NONE;
     }
@@ -534,20 +597,22 @@ private:
         if (!cb) {
             return FAILURE(AIMAPPER_ERROR_BAD_BUFFER);
         }
-        if (cb->lockedUsage == 0) {
+
+        const uint32_t lockState = cb->lockState.load(std::memory_order_acquire);
+        if (!lockState) {
             return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64,
-                             "BAD_BUFFER(lockedUsage)", getID(*cb));
+                             "BAD_BUFFER(lockedState)", getID(*cb));
         }
 
         if (mDebugLevel >= DebugLevel::LOCK) {
             ALOGD("%s:%d: id=%" PRIu64, __func__, __LINE__, getID(*cb));
         }
 
-        if (cb->hostHandle && (cb->lockedUsage & kCPU_WRITE_MASK)) {
+        if (cb->hostHandle && (lockState & kLockedForWriting)) {
             flushToHost(*cb);
         }
 
-        cb->lockedUsage = 0;
+        unlockState(cb->lockState, lockState);
         *releaseFence = -1;
         return AIMAPPER_ERROR_NONE;
     }
@@ -557,13 +622,17 @@ private:
         if (!cb) {
             return FAILURE(AIMAPPER_ERROR_BAD_BUFFER);
         }
-        if (mDebugLevel >= DebugLevel::FLUSH) {
-            ALOGD("%s:%d: id=%" PRIu64, __func__, __LINE__, getID(*cb));
-        }
-        if ((cb->lockedUsage & kCPU_WRITE_MASK) == 0) {
+
+        const uint32_t lockState = cb->lockState.load(std::memory_order_acquire);
+        if (!(lockState & kLockedForWriting)) {
             return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64 ,
                              "BAD_BUFFER(lockedUsage)", getID(*cb));
         }
+
+        if (mDebugLevel >= DebugLevel::FLUSH) {
+            ALOGD("%s:%d: id=%" PRIu64, __func__, __LINE__, getID(*cb));
+        }
+
         if (cb->hostHandle) {
             flushToHost(*cb);
         }
@@ -575,12 +644,15 @@ private:
         if (!cb) {
             return FAILURE(AIMAPPER_ERROR_BAD_BUFFER);
         }
+
+        const uint32_t lockState = cb->lockState.load(std::memory_order_acquire);
+        if (!(lockState & kLockedForReadingMask)) {
+            return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64 ,
+                             "BAD_BUFFER(lockState)", getID(*cb));
+        }
+
         if (mDebugLevel >= DebugLevel::FLUSH) {
             ALOGD("%s:%d: id=%" PRIu64, __func__, __LINE__, getID(*cb));
-        }
-        if ((cb->lockedUsage & kCPU_READ_MASK) == 0) {
-            return FAILURE_V(AIMAPPER_ERROR_BAD_BUFFER, "%s: id=%" PRIu64 ,
-                             "BAD_BUFFER(lockedUsage)", getID(*cb));
         }
 
         if (cb->hostHandle) {
@@ -594,6 +666,9 @@ private:
         const CbExternalMetadata& metadata = getExternalMetadata(cb);
         const HostConnectionSession conn = getHostConnectionSession();
         ExtendedRCEncoderContext *const rcEnc = conn.getRcEncoder();
+
+        const std::lock_guard<std::mutex> guard(
+                mHostReadMutexes[(cb.hostHandle * 997U) % mHostReadMutexes.size()]);
 
         const int res = rcEnc->rcColorBufferCacheFlush(
             rcEnc, cb.hostHandle, 0, true);
@@ -880,10 +955,24 @@ private:
             }
             break;
 
-        default:
-            return -FAILURE_V(AIMAPPER_ERROR_UNSUPPORTED,
-                              "%s: id=%" PRIu64 ": unexpected standardMetadataType=%" PRId64,
-                              "UNSUPPORTED", metadata.bufferID, static_cast<int64_t>(standardMetadataType));
+        case StandardMetadataType::SMPTE2094_50:
+            putMetadataHeader(writer, standardMetadataType)
+                .write(std::string_view(metadata.smpte2094_50, metadata.smpte2094_50Size));
+            break;
+
+        default: {
+                const int64_t rawId = static_cast<int64_t>(standardMetadataType);
+                if ((rawId >= 0) && (rawId < sizeof(mMetadataLogSuppressedBitmask) * CHAR_BIT)) {
+                    const auto b = MetadataLogSuppressedBitmask(1U) << unsigned(rawId);
+                    if (mMetadataLogSuppressedBitmask.fetch_or(b) & b) {
+                        return -AIMAPPER_ERROR_UNSUPPORTED;  // already suppressed
+                    }
+                }
+
+                return -FAILURE_V(AIMAPPER_ERROR_UNSUPPORTED,
+                                "%s: id=%" PRIu64 ": unexpected standardMetadataType=%" PRId64,
+                                "UNSUPPORTED", metadata.bufferID, rawId);
+            }
         }
 
         return writer.desiredSize();
@@ -974,6 +1063,27 @@ private:
                 }
             } else {
                 metadata.has_cta861_3 = false;
+            }
+            break;
+
+        case StandardMetadataType::SMPTE2094_50:
+            if (reader.remaining() > 0) {
+                if (!checkMetadataHeader(reader, standardMetadataType)) {
+                    return FAILURE_V(AIMAPPER_ERROR_BAD_VALUE, "%s: id=%" PRIu64 ": %s",
+                                     "BAD_VALUE", metadata.bufferID, "SMPTE2094_50");
+                }
+
+                const std::string_view value = reader.readString();
+                if (value.size() > sizeof(metadata.smpte2094_50)) {
+                    return FAILURE_V(AIMAPPER_ERROR_BAD_VALUE, "%s: id=%" PRIu64
+                                     ": SMPTE2094_50 value is too long (%zu)",
+                                     "BAD_VALUE", metadata.bufferID, value.size());
+                }
+
+                ::memcpy(metadata.smpte2094_50, value.data(), value.size());
+                metadata.smpte2094_50Size = value.size();
+            } else {
+                metadata.smpte2094_50Size = 0;
             }
             break;
 
@@ -1085,11 +1195,16 @@ retryWithLargerBuffer:
         return mPhysAddrToOffset + offset;
     }
 
+    using MetadataLogSuppressedBitmask = uint64_t;
+
     AIMapper mMapper;
     const std::unique_ptr<HostConnection> mHostConn;
     std::unordered_set<const cb_handle_t*> mImportedBuffers;
     uint64_t mPhysAddrToOffset;
+    // Log unsupported metadata once (per process)
+    mutable std::atomic<MetadataLogSuppressedBitmask> mMetadataLogSuppressedBitmask = 0U;
     mutable std::mutex mImportedBuffersMtx;
+    mutable std::array<std::mutex, 31> mHostReadMutexes;  // shard all reads
     const DebugLevel mDebugLevel;
 };
 }  // namespace

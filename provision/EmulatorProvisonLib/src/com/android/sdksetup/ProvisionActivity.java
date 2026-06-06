@@ -21,6 +21,8 @@ import android.app.ActivityManager;
 import android.app.StatusBarManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.om.IOverlayManager;
+import android.content.om.OverlayInfo;
 import android.content.pm.PackageManager;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputManagerGlobal;
@@ -102,11 +104,18 @@ public abstract class ProvisionActivity extends Activity {
 
     protected void doProvision() {
         provisionWifi("AndroidWifi");
-        provisionKeyboard("qwerty2", SystemProperties.get("vendor.qemu.keyboard_layout"));
+        // qemu2 hardcodes the keyboard device as "qwerty2", and qemu-next defines a boot-property
+        // for the keyboard name.
+        final String keyboardName = SystemProperties.get("ro.boot.qemu.keyboard_device", "qwerty2");
+        // We need to fallback to a layout that works (qwerty2) in case no layout was specified.
+        provisionKeyboard(
+                keyboardName,
+                SystemProperties.get("vendor.qemu.keyboard_layout", "keyboard_layout_english_us"));
         provisionDisplay();
         provisionTelephony();
         provisionLocation();
         provisionAdb();
+        provisionSkin();
 
         Settings.Secure.putInt(getContentResolver(), Settings.Secure.INSTALL_NON_MARKET_APPS, 1);
     }
@@ -241,8 +250,26 @@ public abstract class ProvisionActivity extends Activity {
     }
 
     protected void provisionAdb() {
-        Settings.Global.putInt(getContentResolver(), Settings.Global.ADB_ENABLED, 1);
         Settings.Global.putInt(getContentResolver(), Settings.Global.PACKAGE_VERIFIER_INCLUDE_ADB, 0);
+    }
+
+    protected void provisionSkin() {
+        final IOverlayManager om = IOverlayManager.Stub.asInterface(
+                ServiceManager.getService(Context.OVERLAY_SERVICE));
+        final String skin = SystemProperties.get("ro.boot.qemu.skin");
+        if (skin != null && !skin.isEmpty()) {
+            final int CURRENT_USER = -2;
+            try {
+                om.setEnabledExclusiveInCategory("com.android.systemui.emulation."
+                        + skin, CURRENT_USER);
+                om.setEnabledExclusiveInCategory("com.android.internal.emulation."
+                        + skin, CURRENT_USER);
+                Log.i(TAG(), "Skin set to " + skin);
+            } catch (Exception e) {
+                e.printStackTrace();
+                Log.e(TAG(), "Failed to set skin to " + skin);
+            }
+        }
     }
 
     protected boolean provisionRequired() {

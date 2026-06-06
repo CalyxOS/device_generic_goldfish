@@ -14,9 +14,14 @@
 
 #include "goldfish_media_utils.h"
 
-#include "goldfish_address_space.h"
+#include <memory>
+#include <mutex>
+#include <vector>
 
 #include <log/log.h>
+
+#include "goldfish_address_space.h"
+
 
 #define DEBUG 0
 #if DEBUG
@@ -25,12 +30,12 @@
 #define DDD(...) ((void)0)
 #endif
 
-#include <memory>
-#include <mutex>
-#include <vector>
 
+namespace goldfish::media::c2 {
+namespace {
 std::mutex sSingletonMutex;
 std::unique_ptr<GoldfishMediaTransport> sTransport;
+}  // namespace
 
 class GoldfishMediaTransportImpl : public GoldfishMediaTransport {
   public:
@@ -161,8 +166,8 @@ GoldfishMediaTransportImpl::GoldfishMediaTransportImpl() {
 // static
 GoldfishMediaTransport *GoldfishMediaTransport::getInstance() {
     std::lock_guard<std::mutex> g{sSingletonMutex};
-    if (sTransport == nullptr) {
-        sTransport.reset(new GoldfishMediaTransportImpl());
+    if (!sTransport) {
+        sTransport = std::make_unique<GoldfishMediaTransportImpl>();
     }
     return sTransport.get();
 }
@@ -225,3 +230,5 @@ bool GoldfishMediaTransportImpl::sendOperation(MediaCodecType type,
 
     return true;
 }
+
+}  // namespace goldfish::media::c2
