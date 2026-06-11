@@ -55,11 +55,10 @@ public abstract class ProvisionActivity extends Activity {
         if (provisionRequired()) {
             preProvivion();
             doProvision();
-            postProvision();
         } else {
-            Log.w(TAG(), "Already provisioned, remove itself.");
-            removeSelf();
+            Log.i(TAG(), "Device already provisioned, finalizing user setup.");
         }
+        postProvision();
 
         finish();  // terminate the activity.
     }
