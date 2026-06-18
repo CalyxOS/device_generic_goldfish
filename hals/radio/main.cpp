@@ -215,7 +215,6 @@ int mainImpl(impl::AtChannel::HostChannelFactory hostChannelFactory) {
     return EXIT_FAILURE;    // joinThreadPool is not expected to return
 }
 
-#ifdef ON_CUTTLEFISH
 unique_fd openHostChannel(const int vsockPort) {
     unique_fd hostChannel(::socket(AF_VSOCK, SOCK_STREAM, 0));
     if (!hostChannel.ok()) {
@@ -235,7 +234,7 @@ unique_fd openHostChannel(const int vsockPort) {
 
     return hostChannel;
 }
-#else
+
 unique_fd openHostChannel(const char* channelName) {
     const int fd = ::open(channelName, O_RDWR);
     if (fd >= 0) {
@@ -244,21 +243,23 @@ unique_fd openHostChannel(const char* channelName) {
         return FAILURE_V(unique_fd(), "Could not open '%s'", channelName);
     }
 }
-#endif
 
 }  // namespace
 
 int main(int /*argc*/, char** /*argv*/) {
 #ifdef ON_CUTTLEFISH
-    const char kPropName[] = "ro.boot.modem_simulator_ports";
-    const int vsockPort = android::base::GetIntProperty(kPropName, 0, 1);
-    if (vsockPort <= 0) {
-        RLOGE("'%s' must be an integer vsock port for the modem simulator", kPropName);
-        return 1;
+    {
+        // Cuttlefish historically uses the C++ modem_simulator which exposes a VSOCK server.
+        // If this property is set, it means the VSOCK modem_simulator is active.
+        // If it is 0, it means the new netsim_modem is active, which relies on virtio
+        // console device paths (fd passing), so we fall through to the virtio logic.
+        const char kPropName[] = "ro.boot.modem_simulator_ports";
+        const int vsockPort = android::base::GetIntProperty(kPropName, 0, 1);
+        if (vsockPort > 0) {
+            return mainImpl([vsockPort](){ return openHostChannel(vsockPort); });
+        }
     }
-
-    return mainImpl([vsockPort](){ return openHostChannel(vsockPort); });
-#else
+#endif
     const char kPropName[] = "vendor.qemu.vport.modem";
 
     std::string channelName = android::base::GetProperty(kPropName, "");
@@ -270,5 +271,4 @@ int main(int /*argc*/, char** /*argv*/) {
     return mainImpl([channelName = std::move(channelName)](){
         return openHostChannel(channelName.c_str());
     });
-#endif
 }
