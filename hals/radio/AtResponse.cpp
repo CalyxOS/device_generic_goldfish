@@ -37,7 +37,43 @@ using namespace std::literals;
 
 namespace {
 constexpr char kCR = '\r';
-constexpr std::string_view krOKr = "\rOK\r"sv;
+
+struct TerminatorMatch {
+    size_t startPos = std::string_view::npos;
+    size_t consumed = 0;
+};
+
+TerminatorMatch findTerminator(const std::string_view str, const std::string_view term, size_t startSearch = 0) {
+    size_t pos = startSearch;
+    while ((pos = str.find(term, pos)) != std::string_view::npos) {
+        if (pos >= 1) {
+            size_t startPos = pos;
+            if (str[pos - 1] == '\r') {
+                startPos = pos - 1;
+            } else if (str[pos - 1] == '\n') {
+                if (pos >= 2 && str[pos - 2] == '\r') {
+                    startPos = pos - 2;
+                } else {
+                    startPos = pos - 1;
+                }
+            } else {
+                pos += term.size();
+                continue;
+            }
+            size_t consumed = pos + term.size();
+            if (consumed < str.size() && str[consumed] == '\n') {
+                consumed++;
+            }
+            return { startPos, consumed };
+        }
+        size_t consumed = term.size();
+        if (consumed < str.size() && str[consumed] == '\n') {
+            consumed++;
+        }
+        return { 0, consumed };
+    }
+    return { std::string_view::npos, 0 };
+}
 
 struct ValueParser {
     std::string_view cmd;
@@ -60,6 +96,10 @@ struct CmdIdVisitor {
 
     std::string_view operator()(const AtResponse::SmsPrompt&) const {
         return "SmsPrompt"sv;
+    }
+
+    std::string_view operator()(const AtResponse::NoCarrier&) const {
+        return "NO CARRIER"sv;
     }
 
     std::string_view operator()(const AtResponse::ParseError&) const {
@@ -120,11 +160,22 @@ AtResponse::ParseResult parseCmds(const std::string_view str,
             int consumed;
 
             if (vp->multiline) {
-                const size_t payloadEnd = str.find(krOKr, skipSize);
-                if (payloadEnd != str.npos) {
+                const auto match = findTerminator(str, "OK\r"sv, skipSize);
+                if (match.startPos != str.npos) {
                     // keep '+CMD:' and add extra '\r' to keep lines consistent
-                    payload = str.substr(0, payloadEnd + 1);
-                    consumed = payloadEnd + krOKr.size();
+                    payload = str.substr(0, match.startPos + 1);
+                    consumed = match.consumed;
+                    // Strip newlines (\n) to convert CRLF (\r\n) line endings from
+                    // standard-compliant modems to CR-only (\r) line endings expected
+                    // by the RIL's command parsers.
+                    std::string stripped;
+                    stripped.reserve(payload.size());
+                    for (char c : payload) {
+                        if (c != '\n') {
+                            stripped.push_back(c);
+                        }
+                    }
+                    return { consumed, (*vp->parse)(stripped) };
                 } else {
                     return { 0, nullptr };
                 }
@@ -246,20 +297,21 @@ AtResponse::ParseResult AtResponse::parse(const std::string_view str) {
         return { int(kSmsPrompt.size()), AtResponse::make(SmsPrompt()) };
     }
 
-    static constexpr std::string_view kOKr = "OK\r"sv;
-    if (str.starts_with(kOKr)) {
-        return { int(kOKr.size()), AtResponse::make(OK()) };
+    if (const auto match = findTerminator(str, "OK\r"sv); match.startPos == 0) {
+        return { int(match.consumed), AtResponse::make(OK()) };
     }
 
-    static constexpr std::string_view kERRORr = "ERROR\r"sv;
-    if (str.starts_with(kERRORr)) {
-        return { int(kERRORr.size()), AtResponse::make(ERROR()) };
+    if (const auto match = findTerminator(str, "ERROR\r"sv); match.startPos == 0) {
+        return { int(match.consumed), AtResponse::make(ERROR()) };
     }
 
-    const size_t pos = str.find(krOKr);
-    if (pos != str.npos) {
-        std::string value(str.begin(), str.begin() + pos);
-        return { int(pos + krOKr.size()), make(std::move(value)) };
+    if (const auto match = findTerminator(str, "NO CARRIER\r"sv); match.startPos == 0) {
+        return { int(match.consumed), AtResponse::make(NoCarrier()) };
+    }
+
+    if (const auto match = findTerminator(str, "OK\r"sv); match.startPos != std::string_view::npos) {
+        std::string value(str.begin(), str.begin() + match.startPos);
+        return { int(match.consumed), make(std::move(value)) };
     }
 
     return { 0, nullptr };
@@ -696,9 +748,15 @@ AtResponsePtr AtResponse::COPS::parse(const std::string_view str) {
         operatorInfo.state = COPS::OperatorInfo::State::CURRENT;
         operatorInfo.longName = std::move(str);
 
-        if (!parser.skip("+COPS:").skip(' ').skip("0,1,")(&operatorInfo.shortName, kCR)
-                   .skip("+COPS:").skip(' ').skip("0,2,")(&operatorInfo.numeric, kCR)
-                   .fullMatch()) {
+        if (!parser.skip("+COPS:").skip(' ').skip("0,1,")(&operatorInfo.shortName, kCR).matchSoFar()) {
+            goto err;
+        }
+
+        if (!parser.skip("+COPS:").skip(' ').skip("0,2,")(&operatorInfo.numeric, kCR).matchSoFar()) {
+            goto err;
+        }
+
+        if (!parser.fullMatch()) {
             goto err;
         }
 
@@ -1110,18 +1168,29 @@ AtResponsePtr AtResponse::CLIP::parse(const std::string_view str) {
     int enable;
     int status;
 
-    Parser parser(str);
-    if (parser(&enable).skip(',')(&status).fullMatch()) {
+    Parser queryParser(str);
+    if (queryParser(&enable).skip(',')(&status).fullMatch()) {
         CLIP clip;
         clip.enable = enable != 0;
         clip.status = static_cast<voice::ClipStatus>(status);
 
         return make(std::move(clip));
-    } else {
-        return FAILURE_V(makeParseErrorFor<CLIP>(),
-                         "Can't parse '%*.*s'",
-                         int(str.size()), int(str.size()), str.data());
     }
+
+    // Try parsing unsolicited format: "<number>",<type>...
+    Parser unsolParser(str);
+    std::string number;
+    int type;
+    if (unsolParser.skip('"')(&number, '"').skip(',')(&type).matchSoFar()) {
+        CLIP clip;
+        clip.number = std::move(number);
+        clip.type = type;
+        return make(std::move(clip));
+    }
+
+    return FAILURE_V(makeParseErrorFor<CLIP>(),
+                     "Can't parse '%*.*s'",
+                     int(str.size()), int(str.size()), str.data());
 }
 
 #undef FAILURE_DEBUG_PREFIX
@@ -1296,19 +1365,51 @@ std::pair<int, AtResponsePtr> AtResponse::CMT::parse(const std::string_view str)
     std::string strPdu;
 
     Parser parser(str);
-    if (parser(&cmt.something).skip(kCR).matchSoFar()) {
-        if (parser(&strPdu, kCR).matchSoFar()) {
-            if (hex2bin(strPdu, &cmt.pdu)) {
-                return { parser.consumed(), make(std::move(cmt)) };
-            }
-        } else {
-            return { 0, nullptr };
+    std::string_view alpha;
+
+    // Check if the CMT starts with a quoted string (optional alpha-tag).
+    // e.g. +CMT: "alpha",20\r\n<PDU>
+    bool isPduModeWithAlpha = false;
+    if (parser.front() == '"') {
+        Parser testParser = parser;
+        if (testParser.skip('"')(&alpha, '"').skip(',').skip(' ')(&cmt.pduLength).skip('\r').skipOptional('\n').matchSoFar()) {
+            isPduModeWithAlpha = true;
+            parser.advanceTo(testParser); // Consume the parsed header
         }
     }
 
-    auto err = std::make_pair(-1, makeParseErrorFor<CMT>());
-    return FAILURE_V(err, "Can't parse '%*.*s'",
-                     int(str.size()), int(str.size()), str.data());
+    if (!isPduModeWithAlpha) {
+        // Standard PDU mode CMT format: "+CMT: ,<length>\r\n<PDU>" or "+CMT: <length>\r\n<PDU>"
+        if (parser.front() == ',') {
+            parser.skip(',');
+            parser.skip(' ');
+        }
+        if (!parser(&cmt.pduLength).skip('\r').skipOptional('\n').matchSoFar()) {
+            auto err = std::make_pair(-1, makeParseErrorFor<CMT>());
+            return FAILURE_V(err, "Can't parse '%*.*s'",
+                             int(str.size()), int(str.size()), str.data());
+        }
+    }
+
+    // Now we parse the PDU body line
+    if (parser(&strPdu, kCR).matchSoFar()) {
+        if (hex2bin(strPdu, &cmt.pdu)) {
+            parser.skipOptional('\n');
+            return { parser.consumed(), make(std::move(cmt)) };
+        } else {
+            // [Busy-Loop Prevention on Malformed PDU]
+            // The line is complete (we found \r) but the PDU payload is malformed/not hex.
+            // We MUST consume the parsed bytes to prevent the RIL reader loop from
+            // repeatedly retrying the same buffer and entering an infinite 100% CPU hang.
+            parser.skipOptional('\n');
+            RLOGE("GoldfishRIL: Malformed CMT PDU payload. "
+                  "Consuming %d bytes to prevent busy-loop.",
+                  parser.consumed());
+            return { parser.consumed(), nullptr };
+        }
+    } else {
+        return { 0, nullptr };
+    }
 }
 
 #undef FAILURE_DEBUG_PREFIX
@@ -1318,19 +1419,51 @@ std::pair<int, AtResponsePtr> AtResponse::CDS::parse(const std::string_view str)
     std::string strPdu;
 
     Parser parser(str);
-    if (parser(&cds.pduSize).skip(kCR).matchSoFar()) {
-        if (parser(&strPdu, kCR).matchSoFar()) {
-            if (hex2bin(strPdu, &cds.pdu)) {
-                return { parser.consumed(), make(std::move(cds)) };
-            }
-        } else {
-            return { 0, nullptr };
+    std::string_view alpha;
+
+    // Check if the CDS starts with a quoted string (optional alpha-tag).
+    // e.g. +CDS: "alpha",20\r\n<PDU>
+    bool isPduModeWithAlpha = false;
+    if (parser.front() == '"') {
+        Parser testParser = parser;
+        if (testParser.skip('"')(&alpha, '"').skip(',').skip(' ')(&cds.pduLength).skip('\r').skipOptional('\n').matchSoFar()) {
+            isPduModeWithAlpha = true;
+            parser.advanceTo(testParser); // Consume the parsed header
         }
     }
 
-    auto err = std::make_pair(-1, makeParseErrorFor<CDS>());
-    return FAILURE_V(err, "Can't parse '%*.*s'",
-                     int(str.size()), int(str.size()), str.data());
+    if (!isPduModeWithAlpha) {
+        // Standard PDU mode CDS format: "+CDS: ,<length>\r\n<PDU>" or "+CDS: <length>\r\n<PDU>"
+        if (parser.front() == ',') {
+            parser.skip(',');
+            parser.skip(' ');
+        }
+        if (!parser(&cds.pduLength).skip('\r').skipOptional('\n').matchSoFar()) {
+            auto err = std::make_pair(-1, makeParseErrorFor<CDS>());
+            return FAILURE_V(err, "Can't parse '%*.*s'",
+                             int(str.size()), int(str.size()), str.data());
+        }
+    }
+
+    // Now we parse the PDU body line
+    if (parser(&strPdu, kCR).matchSoFar()) {
+        if (hex2bin(strPdu, &cds.pdu)) {
+            parser.skipOptional('\n');
+            return { parser.consumed(), make(std::move(cds)) };
+        } else {
+            // [Busy-Loop Prevention on Malformed PDU]
+            // The line is complete (we found \r) but the PDU payload is malformed/not hex.
+            // We MUST consume the parsed bytes to prevent the RIL reader loop from
+            // repeatedly retrying the same buffer and entering an infinite 100% CPU hang.
+            parser.skipOptional('\n');
+            RLOGE("GoldfishRIL: Malformed CDS PDU payload. "
+                  "Consuming %d bytes to prevent busy-loop.",
+                  parser.consumed());
+            return { parser.consumed(), nullptr };
+        }
+    } else {
+        return { 0, nullptr };
+    }
 }
 
 #undef FAILURE_DEBUG_PREFIX
@@ -1476,7 +1609,7 @@ AtResponsePtr AtResponse::CTZV::parse(const std::string_view str) {
     char tzSign, daylight;
 
     Parser parser(str);
-    parser.skip(' ')(&yy).skip('/')(&month).skip('/')(&day).skip(':')
+    parser(&yy).skip('/')(&month).skip('/')(&day).skip(':')
           (&hh).skip(':')(&mm).skip(':')(&ss)
           (&tzSign)(&tzOffset15m).skip(':')(&daylight).skip(':');
 

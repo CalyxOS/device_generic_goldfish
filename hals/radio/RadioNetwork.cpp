@@ -1435,9 +1435,12 @@ void RadioNetwork::handleUnsolicited(const AtResponse::CFUN& cfun) {
     std::lock_guard<std::mutex> lock(mMtx);
     mRadioState = cfun.state;
     if (cfun.state == modem::RadioState::OFF) {
-        changed = mCreg.state != network::RegState::NOT_REG_MT_NOT_SEARCHING_OP;
+        changed = (mCreg.state != network::RegState::NOT_REG_MT_NOT_SEARCHING_OP) ||
+                  (mCgreg.state != network::RegState::NOT_REG_MT_NOT_SEARCHING_OP) ||
+                  (mCereg.state != network::RegState::NOT_REG_MT_NOT_SEARCHING_OP);
         mCreg.state = network::RegState::NOT_REG_MT_NOT_SEARCHING_OP;
         mCgreg.state = network::RegState::NOT_REG_MT_NOT_SEARCHING_OP;
+        mCereg.state = network::RegState::NOT_REG_MT_NOT_SEARCHING_OP;
     } else {
         changed = false;
     }
@@ -1452,8 +1455,16 @@ void RadioNetwork::handleUnsolicited(const AtResponse::CREG& creg) {
     bool changed;
     {
         std::lock_guard<std::mutex> lock(mMtx);
-        changed = mCreg.state != creg.state;
+        // [CREG State-Only Updates & UI Flickering Fix]
+        // If the CREG update does not contain a valid network technology (parsed as -1/Unknown),
+        // we preserve our previously known cached network technology to prevent the Android UI
+        // status bar from flickering between LTE and "No Service/Unknown".
+        const int newNetworkType = (creg.networkType != -1) ? creg.networkType : mCreg.networkType;
+
+        changed = (mCreg.state != creg.state) || (mCreg.networkType != newNetworkType);
+
         mCreg = creg;
+        mCreg.networkType = newNetworkType;
     }
 
     if (changed && mRadioNetworkIndication) {
@@ -1464,8 +1475,41 @@ void RadioNetwork::handleUnsolicited(const AtResponse::CREG& creg) {
 }
 
 void RadioNetwork::handleUnsolicited(const AtResponse::CGREG& cgreg) {
-    std::lock_guard<std::mutex> lock(mMtx);
-    mCgreg = cgreg;
+    bool changed;
+    {
+        std::lock_guard<std::mutex> lock(mMtx);
+        // [CGREG Technology Caching]
+        // Standard-compliant packet service registration updates may omit the
+        // network technology parameter. Cache the technology to prevent UI flickering.
+        const int newNetworkType = (cgreg.networkType != -1) ? cgreg.networkType : mCgreg.networkType;
+        changed = (mCgreg.state != cgreg.state) || (mCgreg.networkType != newNetworkType);
+        mCgreg = cgreg;
+        mCgreg.networkType = newNetworkType;
+    }
+
+    if (changed && mRadioNetworkIndication) {
+        mRadioNetworkIndication->networkStateChanged(RadioIndicationType::UNSOLICITED);
+        mRadioNetworkIndication->imsNetworkStateChanged(RadioIndicationType::UNSOLICITED);
+    }
+}
+
+void RadioNetwork::handleUnsolicited(const AtResponse::CEREG& cereg) {
+    bool changed;
+    {
+        std::lock_guard<std::mutex> lock(mMtx);
+        // [CEREG Technology Caching]
+        // Standard-compliant LTE packet service registration updates may omit the
+        // network technology parameter. Cache the technology to prevent UI flickering.
+        const int newNetworkType = (cereg.networkType != -1) ? cereg.networkType : mCereg.networkType;
+        changed = (mCereg.state != cereg.state) || (mCereg.networkType != newNetworkType);
+        mCereg = cereg;
+        mCereg.networkType = newNetworkType;
+    }
+
+    if (changed && mRadioNetworkIndication) {
+        mRadioNetworkIndication->networkStateChanged(RadioIndicationType::UNSOLICITED);
+        mRadioNetworkIndication->imsNetworkStateChanged(RadioIndicationType::UNSOLICITED);
+    }
 }
 
 void RadioNetwork::handleUnsolicited(const AtResponse::CSQ& csq) {
