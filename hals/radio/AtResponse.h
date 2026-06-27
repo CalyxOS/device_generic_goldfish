@@ -52,6 +52,7 @@ struct AtResponse {
     struct ERROR {};
     struct RING {};
     struct SmsPrompt {};
+    struct NoCarrier {};
 
     struct CmeError {
         static constexpr std::string_view id() {
@@ -465,6 +466,8 @@ struct AtResponse {
 
         bool enable = false;
         voice::ClipStatus status = voice::ClipStatus::UNKNOWN;
+        std::string number;
+        int type = 0;
     };
 
     struct CLIR {
@@ -556,7 +559,7 @@ struct AtResponse {
         static std::pair<int, AtResponsePtr> parse(std::string_view str);
 
         std::vector<uint8_t> pdu;
-        int something = -1;
+        int pduLength = -1;
     };
 
     struct CDS {
@@ -567,7 +570,7 @@ struct AtResponse {
         static std::pair<int, AtResponsePtr> parse(std::string_view str);
 
         std::vector<uint8_t> pdu;
-        int pduSize = -1;
+        int pduLength = -1;
     };
 
     struct MBAU {
@@ -675,7 +678,7 @@ struct AtResponse {
 
 private:
     using Value = std::variant<OK, ParseError,
-                               ERROR, RING, SmsPrompt, CmeError, CmsError,
+                               ERROR, RING, SmsPrompt, NoCarrier, CmeError, CmsError,
                                CPIN, CPINR, CRSM, CFUN,
                                CREG, CEREG, CGREG,
                                CTEC, COPS, WRMP, CCSS, CSQ,
