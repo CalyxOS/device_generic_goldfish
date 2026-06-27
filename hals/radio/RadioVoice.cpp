@@ -800,6 +800,12 @@ void RadioVoice::handleUnsolicited(const AtResponse::RING&) {
     }
 }
 
+void RadioVoice::handleUnsolicited(const AtResponse::NoCarrier&) {
+    if (mRadioVoiceIndication) {
+        mRadioVoiceIndication->callStateChanged(RadioIndicationType::UNSOLICITED);
+    }
+}
+
 void RadioVoice::handleUnsolicited(const AtResponse::WSOS& wsos) {
     if (mRadioVoiceIndication) {
         if (wsos.isEmergencyMode) {

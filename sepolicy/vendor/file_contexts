@@ -30,6 +30,9 @@
 /dev/bluetooth0              u:object_r:bt_device:s0
 # UWB
 /dev/hvc2                    u:object_r:uwb_device:s0
+# NFC
+/dev/hvc3                    u:object_r:nfc_device:s0
+/dev/nfc_nci                 u:object_r:nfc_device:s0
 
 /vendor/bin/init\.device-state\.ranchu\.sh u:object_r:init_ranchu_device_state_exec:s0
 /vendor/bin/init\.net\.ranchu\.sh u:object_r:goldfish_setup_exec:s0

@@ -185,6 +185,18 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.uwb.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.uwb.xml
 endif
 
+ifneq ($(EMULATOR_VENDOR_NO_NFC),true)
+# Enable NFC
+PRODUCT_PACKAGES += \
+    com.android.hardware.nfc
+
+PRODUCT_VENDOR_PROPERTIES += ro.vendor.nfc.dev=/dev/nfc_nci
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.nfc.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.nfc.xml \
+    frameworks/native/data/etc/android.hardware.nfc.hce.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.nfc.hce.xml
+endif
+
 ifneq ($(EMULATOR_VENDOR_NO_GNSS),true)
 PRODUCT_PACKAGES += android.hardware.gnss-service.ranchu
 endif
