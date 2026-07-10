@@ -107,7 +107,7 @@ private:
                                        uint32_t availableSensorsMask, bool enabled);
     static bool setSensorsGuestTime(SensorsTransport& st, int64_t value);
     static bool setSensorsUpdateIntervalMs(SensorsTransport& st, uint32_t value);
-    void parseQemuSensorEventLocked(QemuSensorsProtocolState* state);
+    bool parseQemuSensorEventLocked(QemuSensorsProtocolState* state);
     void postSensorEventLocked(const Event& event);
     void doPostSensorEventLocked(const SensorInfo& sensor, const Event& event);
     void setAdditionalInfoFrames();
