@@ -780,20 +780,6 @@ HWC3::Error Display::setOutputBuffer(buffer_handle_t /*buffer*/,
     return HWC3::Error::None;
 }
 
-HWC3::Error Display::setExpectedPresentTime(
-    const std::optional<ClockMonotonicTimestamp>& expectedPresentTime) {
-    DEBUG_LOG("%s: display:%" PRId64, __FUNCTION__, mId);
-
-    if (!expectedPresentTime.has_value()) {
-        return HWC3::Error::None;
-    }
-
-    std::unique_lock<std::recursive_mutex> lock(mStateMutex);
-
-    mExpectedPresentTime.emplace(asTimePoint(expectedPresentTime->timestampNanos));
-
-    return HWC3::Error::None;
-}
 
 HWC3::Error Display::validate(DisplayChanges* outChanges) {
     ATRACE_CALL();
