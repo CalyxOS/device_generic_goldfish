@@ -226,7 +226,7 @@ struct TinyalsaSink : public DevicePortSink {
             };
 
             while (true) {
-                const int res = ::poll(fds, 2, 3000);
+                const int res = ::poll(fds, 2, 100);
                 if (res < 0) {
                     if (errno == EINTR) {
                         continue;
@@ -236,12 +236,14 @@ struct TinyalsaSink : public DevicePortSink {
                         return;
                     }
                 } else if (!res) {
-                    // timeout
-                    continue;
+                    ALOGW("%s: timeout waiting for tinyalsa, error: '%s'",
+                          __func__, ::pcm_get_error(pcm.get()));
+                    break;
                 }
 
                 if (fds[0].revents & ~POLLOUT) {
-                    ALOGE("%s: tinyalsa revents=0x%04X", __func__, fds[0].revents);
+                    ALOGE("%s: tinyalsa revents=0x%04X, error: '%s'",
+                          __func__, fds[0].revents, ::pcm_get_error(pcm.get()));
                     break;
                 } else if (fds[0].revents & POLLOUT) {
                     auto chunk = mRingBuffer.getConsumeChunk();
