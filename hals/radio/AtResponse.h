@@ -457,6 +457,26 @@ struct AtResponse {
         static AtResponsePtr parse(std::string_view str);
     };
 
+    struct CATR {
+        static constexpr std::string_view id() {
+            using namespace std::literals;
+            return "CATR"sv;
+        }
+        static AtResponsePtr parse(std::string_view str);
+
+        std::string atr;
+    };
+
+    struct CEID {
+        static constexpr std::string_view id() {
+            using namespace std::literals;
+            return "CEID"sv;
+        }
+        static AtResponsePtr parse(std::string_view str);
+
+        std::string eid;
+    };
+
     struct CLIP {
         static constexpr std::string_view id() {
             using namespace std::literals;
@@ -690,6 +710,7 @@ private:
                                CSCA, CSCB, CMGS, CMGW, CMT, CDS,
                                MBAU,
                                CTZV,
+                               CATR, CEID,
                                std::string
                   >;
     Value value;
