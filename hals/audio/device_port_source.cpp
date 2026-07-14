@@ -195,7 +195,8 @@ struct TinyalsaSource : public DevicePortSource {
             };
 
             while (true) {
-                if (::poll(fds, 2, 3000) < 0) {
+                const int res = ::poll(fds, 2, 100);
+                if (res < 0) {
                     if (errno == EINTR) {
                         continue;
                     } else {
@@ -203,10 +204,15 @@ struct TinyalsaSource : public DevicePortSource {
                         LOG_ALWAYS_FATAL_IF(pcm_stop(pcm.get()) != 0);
                         return;
                     }
+                } else if (!res) {
+                    ALOGW("%s: timeout waiting for tinyalsa, error: '%s'",
+                          __func__, ::pcm_get_error(pcm.get()));
+                    break;
                 }
 
                 if (fds[0].revents & ~POLLIN) {
-                    ALOGE("%s: tinyalsa revents=0x%04X", __func__, fds[0].revents);
+                    ALOGE("%s: tinyalsa revents=0x%04X, error: '%s'",
+                          __func__, fds[0].revents, ::pcm_get_error(pcm.get()));
                     break;
                 } else if (fds[0].revents & POLLIN) {
                     mFramesLost += mRingBuffer.makeRoomForProduce(periodBytes) / mFrameSize;
