@@ -31,6 +31,12 @@ public:
     void eventLoop();
     void stop(StopHandler stopHandler);
     wifi_error getInterfaces(int* num, wifi_interface_handle** interfaces);
+    wifi_error getUsableChannels(u32 bandMask,
+                                 u32 ifaceModeMask,
+                                 u32 filterMask,
+                                 u32 maxSize,
+                                 u32* size,
+                                 wifi_usable_channel* channels);
 
 private:
     Netlink mNetlink;
