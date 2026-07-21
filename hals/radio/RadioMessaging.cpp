@@ -16,6 +16,8 @@
 
 #define FAILURE_DEBUG_PREFIX "RadioMessaging"
 
+#include <format>
+
 #include "RadioMessaging.h"
 
 #include "atCmds.h"

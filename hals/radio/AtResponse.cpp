@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <format>
 #include <numeric>
 #include <string>
 #include <string_view>
