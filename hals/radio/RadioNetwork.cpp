@@ -17,6 +17,7 @@
 #define FAILURE_DEBUG_PREFIX "RadioNetwork"
 
 #include <chrono>
+#include <format>
 #include <thread>
 
 #include <utils/SystemClock.h>

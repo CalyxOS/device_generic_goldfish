@@ -23,6 +23,7 @@
 
 #include "RadioSim.h"
 
+#include "AtQueryHelper.h"
 #include "atCmds.h"
 #include "debug.h"
 #include "hexbin.h"
@@ -498,11 +499,6 @@ ScopedAStatus RadioSim::getIccCardStatus(const int32_t serial) {
     static const std::string kAidPtr = ""; //"A0000000871002FF86FF0389FFFFFFFF";
     static const std::string kAppLabelPtr = "";
 
-    static const std::string kATR = ""; //"3BF000818000";
-    // This data is mandatory and applicable only when cardState is
-    // STATE_PRESENT and SIM card supports eUICC.
-    static const std::string kEID = "";
-
     static const AppStatus3 kIccStatusReady = {
         .usim = {
             AppStatus::APP_TYPE_USIM, AppStatus::APP_STATE_READY, PersoSubstate::READY,
@@ -656,8 +652,12 @@ ScopedAStatus RadioSim::getIccCardStatus(const int32_t serial) {
             cardStatus.cdmaSubscriptionAppIndex = 1;    // ruim
             cardStatus.imsSubscriptionAppIndex = 2;     // isim
 
-            cardStatus.atr = kATR;
-            cardStatus.eid = kEID;
+            if (auto atr = queryAtr(requestPipe, mAtConversation)) {
+                cardStatus.atr = *atr;
+            }
+            if (auto eid = queryEid(requestPipe, mAtConversation)) {
+                cardStatus.eid = *eid;
+            }
         }
 
         if (status == RadioError::NONE) {
