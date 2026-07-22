@@ -68,6 +68,8 @@ static constexpr std::string_view reportStkServiceRunning =
     "AT+CUSATD?"sv;
 
 static constexpr std::string_view getICCID = "AT+CICCID"sv;
+static constexpr std::string_view getEID = "AT+CEID"sv;
+static constexpr std::string_view getATR = "AT+CATR"sv;
 
 static constexpr std::string_view getIMEI = "AT+CGSN=2"sv;
 

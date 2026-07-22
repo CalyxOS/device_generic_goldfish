@@ -231,6 +231,8 @@ AtResponse::ParseResult AtResponse::parse(const std::string_view str) {
         { CMD(CSIM),        false },
         { CMD(CGLA),        false },
         { CMD(CCHC),        false },
+        { CMD(CATR),        false },
+        { CMD(CEID),        false },
         { CMD(CLIP),        false },
         { CMD(CLIR),        false },
         { CMD(CMUT),        false },
@@ -1161,6 +1163,22 @@ AtResponsePtr AtResponse::CGLA::parse(const std::string_view str) {
 #define FAILURE_DEBUG_PREFIX "CCHC"
 AtResponsePtr AtResponse::CCHC::parse(const std::string_view) {
     return make(CCHC());
+}
+
+#undef FAILURE_DEBUG_PREFIX
+#define FAILURE_DEBUG_PREFIX "CATR"
+AtResponsePtr AtResponse::CATR::parse(const std::string_view str) {
+    CATR catr;
+    catr.atr = toString(str);
+    return make(std::move(catr));
+}
+
+#undef FAILURE_DEBUG_PREFIX
+#define FAILURE_DEBUG_PREFIX "CEID"
+AtResponsePtr AtResponse::CEID::parse(const std::string_view str) {
+    CEID ceid;
+    ceid.eid = toString(str);
+    return make(std::move(ceid));
 }
 
 #undef FAILURE_DEBUG_PREFIX
