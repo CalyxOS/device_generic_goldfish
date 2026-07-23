@@ -1591,6 +1591,12 @@ void RadioSim::handleUnsolicited(const AtResponse::CUSATEND&) {
     }
 }
 
+void RadioSim::handleUnsolicited(const AtResponse::CPIN&) {
+    if (mRadioSimIndication) {
+        mRadioSimIndication->simStatusChanged(RadioIndicationType::UNSOLICITED);
+    }
+}
+
 void RadioSim::atResponseSink(const AtResponsePtr& response) {
     if (!mAtConversation.send(response)) {
         response->visit([this](const auto& msg){ handleUnsolicited(msg); });
