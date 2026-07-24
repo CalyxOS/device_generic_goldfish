@@ -395,6 +395,8 @@ AtResponsePtr AtResponse::CPIN::parse(const std::string_view str) {
         cpin.state = CPIN::State::PIN;
     } else if (str == "SIM PUK"sv) {
         cpin.state = CPIN::State::PUK;
+    } else if (str == "ABSENT"sv) {
+        cpin.state = CPIN::State::ABSENT;
     } else {
         return FAILURE_V(makeParseErrorFor<CPIN>(),
                          "Can't parse: '%*.*s'",
