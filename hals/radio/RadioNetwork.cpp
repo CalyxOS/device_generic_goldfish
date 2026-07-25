@@ -78,10 +78,16 @@ CellIdentityCdma makeCellIdentityCdma(OperatorInfo operatorInfo) {
 }
 
 std::string getMcc(const OperatorInfo& operatorInfo) {
+    if (operatorInfo.operatorNumeric.size() < 3) {
+        return "";
+    }
     return operatorInfo.operatorNumeric.substr(0, 3);
 }
 
 std::string getMnc(const OperatorInfo& operatorInfo) {
+    if (operatorInfo.operatorNumeric.size() < 3) {
+        return "";
+    }
     return operatorInfo.operatorNumeric.substr(3);
 }
 
