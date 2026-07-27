@@ -19,9 +19,8 @@ package {
 
 runtime_resource_overlay {
     name: "goldfish_overlay_wifi_gsi",
-    theme: "WifiCustomization",
     sdk_version: "current",
-    product_specific: true,
+    vendor: true,
     certificate: ":com.android.wifi.resources.certificate",
     aaptflags: ["--keep-raw-values"],
 }
