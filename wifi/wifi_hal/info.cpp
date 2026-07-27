@@ -66,3 +66,20 @@ wifi_error Info::getInterfaces(int* num, wifi_interface_handle** interfaces) {
     return WIFI_SUCCESS;
 }
 
+wifi_error Info::getUsableChannels(u32 bandMask,
+                                   u32 ifaceModeMask,
+                                   u32 filterMask,
+                                   u32 maxSize,
+                                   u32* size,
+                                   wifi_usable_channel* channels) {
+    if (mInterfaces.empty()) {
+        return WIFI_ERROR_NOT_AVAILABLE;
+    }
+    return mInterfaces.front().getUsableChannels(bandMask,
+                                                 ifaceModeMask,
+                                                 filterMask,
+                                                 maxSize,
+                                                 size,
+                                                 channels);
+}
+

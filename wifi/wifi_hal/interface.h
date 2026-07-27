@@ -49,6 +49,12 @@ public:
                                 int maxChannels,
                                 wifi_channel* channels,
                                 int* numChannels);
+    wifi_error getUsableChannels(u32 bandMask,
+                                 u32 ifaceModeMask,
+                                 u32 filterMask,
+                                 u32 maxSize,
+                                 u32* size,
+                                 wifi_usable_channel* channels);
     wifi_error startLogging(u32 verboseLevel,
                             u32 flags,
                             u32 maxIntervalSec,

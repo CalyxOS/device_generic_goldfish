@@ -441,6 +441,25 @@ wifi_error wifi_virtual_interface_delete(wifi_handle /* handle */, const char* i
     return WIFI_ERROR_NOT_SUPPORTED;
 }
 
+wifi_error wifi_get_usable_channels(wifi_handle handle,
+                                    u32 band_mask,
+                                    u32 iface_mode_mask,
+                                    u32 filter_mask,
+                                    u32 max_size,
+                                    u32* size,
+                                    wifi_usable_channel* channels) {
+    if (handle == nullptr) {
+        return WIFI_ERROR_INVALID_ARGS;
+    }
+
+    return asInfo(handle)->getUsableChannels(band_mask,
+                                             iface_mode_mask,
+                                             filter_mask,
+                                             max_size,
+                                             size,
+                                             channels);
+}
+
 wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn)
 {
     if (fn == NULL) {
@@ -486,6 +505,7 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn)
     fn->wifi_start_sending_offloaded_packet
         = wifi_start_sending_offloaded_packet;
     fn->wifi_stop_sending_offloaded_packet = wifi_stop_sending_offloaded_packet;
+    fn->wifi_get_usable_channels = wifi_get_usable_channels;
 
     // These function will either return WIFI_ERROR_NOT_SUPPORTED or do nothing
     notSupported(fn->wifi_set_nodfs_flag);
