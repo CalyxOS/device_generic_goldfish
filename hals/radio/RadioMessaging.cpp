@@ -263,18 +263,22 @@ done:   return {makeRadioResponseInfo(serial, status), {}};
     response =
         mAtConversation(requestPipe, request,
                         [](const AtResponse& response) -> bool {
-                           return response.holds<CMGS>();
+                           return response.holds<CMGS>() ||
+                                  response.isOK() ||
+                                  response.holds<AtResponse::CmeError>();
                         });
     if (!response || response->isParseError()) {
         status = FAILURE(RadioError::INTERNAL_ERR);
         goto done;
     } else if (const CMGS* cmgs = response->get_if<CMGS>()) {
         sendSmsResult.messageRef = cmgs->messageRef;
-    } else {
+    } else if (const AtResponse::CmeError* cmeError = response->get_if<AtResponse::CmeError>()) {
+        status = cmeError->getErrorAndLog(FAILURE_DEBUG_PREFIX, __func__, __LINE__);
+    } else if (!response->isOK()) {
         response->unexpected(FAILURE_DEBUG_PREFIX, __func__);
     }
 
-    return {makeRadioResponseInfo(serial), std::move(sendSmsResult)};
+    return {makeRadioResponseInfo(serial, status), std::move(sendSmsResult)};
 }
 
 

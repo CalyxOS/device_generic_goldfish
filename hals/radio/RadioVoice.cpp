@@ -430,14 +430,15 @@ ScopedAStatus RadioVoice::getMute(const int32_t serial) {
         bool isMuted = false;
 
         const AtResponsePtr response =
-            mAtConversation(requestPipe, atCmds::getCurrentCalls,
+            mAtConversation(requestPipe, atCmds::getMute,
                             [](const AtResponse& response) -> bool {
                                return response.holds<CMUT>() ||
+                                      response.isOK() ||
                                       response.holds<CmeError>();
                             });
         if (!response || response->isParseError()) {
-             NOT_NULL(mRadioVoiceResponse)->getCurrentCallsResponse(
-                    makeRadioResponseInfo(serial, FAILURE(RadioError::INTERNAL_ERR)), {});
+             NOT_NULL(mRadioVoiceResponse)->getMuteResponse(
+                    makeRadioResponseInfo(serial, FAILURE(RadioError::INTERNAL_ERR)), false);
             return false;
         } else if (const CMUT* cmut = response->get_if<CMUT>()) {
             isMuted = cmut->on;
@@ -723,8 +724,8 @@ ScopedAStatus RadioVoice::setMute(const int32_t serial,
                                       response.holds<CmeError>();
                             });
         if (!response || response->isParseError()) {
-             NOT_NULL(mRadioVoiceResponse)->getCurrentCallsResponse(
-                    makeRadioResponseInfo(serial, FAILURE(RadioError::INTERNAL_ERR)), {});
+             NOT_NULL(mRadioVoiceResponse)->setMuteResponse(
+                    makeRadioResponseInfo(serial, FAILURE(RadioError::INTERNAL_ERR)));
             return false;
         } else if (const CmeError* cmeError = response->get_if<CmeError>()) {
             status = cmeError->getErrorAndLog(FAILURE_DEBUG_PREFIX, kFunc, __LINE__);
