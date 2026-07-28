@@ -49,14 +49,6 @@ static const wifi_channel k2p4Channels[] = {
     2484
 };
 
-// A list of supported channels in the 5 GHz band, values in MHz
-static const wifi_channel k5Channels[] = {
-    5180, 5200, 5220, 5240, 5260, 5280, 5300, 5320,
-    5500, 5520, 5540, 5560, 5580, 5600, 5620, 5640, 5660, 5680, 5700,
-    5745, 5765, 5785, 5805, 5825
-};
-
-
 template<typename T, size_t N>
 constexpr size_t arraySize(const T (&)[N]) {
     return N;
@@ -192,38 +184,6 @@ wifi_error Interface::getValidChannels(int band,
         default:
             return WIFI_ERROR_NOT_SUPPORTED;
     }
-}
-
-wifi_error Interface::getUsableChannels(u32 bandMask,
-                                        u32 ifaceModeMask,
-                                        u32 /*filterMask*/,
-                                        u32 maxSize,
-                                        u32* size,
-                                        wifi_usable_channel* channels) {
-    if (channels == nullptr || size == nullptr) {
-        return WIFI_ERROR_INVALID_ARGS;
-    }
-
-    uint32_t numChannels = 0;
-
-    auto addChannels = [&](const wifi_channel* chList, size_t count) {
-        for (size_t i = 0; i < count && numChannels < maxSize; ++i) {
-            channels[numChannels].freq = chList[i];
-            channels[numChannels].width = WIFI_CHAN_WIDTH_20;
-            channels[numChannels].iface_mode_mask = ifaceModeMask;
-            numChannels++;
-        }
-    };
-
-    if (bandMask & WLAN_MAC_2_4_BAND) {
-        addChannels(k2p4Channels, arraySize(k2p4Channels));
-    }
-    if (bandMask & WLAN_MAC_5_0_BAND) {
-        addChannels(k5Channels, arraySize(k5Channels));
-    }
-
-    *size = numChannels;
-    return WIFI_SUCCESS;
 }
 
 wifi_error Interface::startLogging(u32 /*verboseLevel*/,
