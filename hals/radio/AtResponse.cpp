@@ -953,12 +953,14 @@ AtResponsePtr AtResponse::CLCC::parse(const std::string_view str) {
         int type;
         std::string number;
 
-        // +CLCC: <index>,<dir>,<state>,<mode>,<mpty>,<number>,<type>\r
+        // +CLCC: <index>,<dir>,<state>,<mode>,<mpty>,<number>,<type>\r\n
         if (parser.skip("+CLCC:").skip(' ')(&index).skip(',')
                   (&dir).skip(',')(&state).skip(',')
                   (&mode).skip(',')(&mpty).skip(',')
-                  (&number, ',')(&type).skip(kCR).matchSoFar()) {
-
+                  (&number, ',')(&type).skip(kCR).skipOptional('\n').matchSoFar()) {
+            if (number.size() >= 2 && number.front() == '"' && number.back() == '"') {
+                number = number.substr(1, number.size() - 2);
+            }
             voice::Call call = {
                 .state = state,
                 .index = index,
@@ -1371,7 +1373,7 @@ AtResponsePtr AtResponse::CMGW::parse(const std::string_view str) {
 
     Parser parser(str);
     if (!parser(&cmgw.messageRef).fullMatch()) {
-        return FAILURE_V(makeParseErrorFor<CMGS>(),
+        return FAILURE_V(makeParseErrorFor<CMGW>(),
                          "Can't parse '%*.*s'",
                          int(str.size()), int(str.size()), str.data());
     }

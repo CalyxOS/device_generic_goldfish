@@ -101,6 +101,8 @@ PRODUCT_PACKAGES += \
     local_time.default \
     SdkSetup \
     goldfish_overlay_connectivity_gsi \
+    goldfish_overlay_wifi_gsi \
+    goldfish_overlay_wifi_gsi_google \
     RanchuCommonOverlay \
     libGoldfishProfiler \
     dlkm_loader
