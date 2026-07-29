@@ -572,7 +572,7 @@ ScopedAStatus RadioVoice::sendUssd(const int32_t serial,
                                    const std::string& ussd) {
     mAtChannel->queueRequester([this, serial, ussd]
                                (const AtChannel::RequestPipe requestPipe) -> bool {
-        requestPipe(std::format("AT+CUSD=1,\"%s\"", ussd));
+        requestPipe(std::format("AT+CUSD=1,\"{0:s}\"", ussd));
         NOT_NULL(mRadioVoiceResponse)->sendUssdResponse(
             makeRadioResponseInfo(serial));
         return true;
@@ -684,7 +684,7 @@ ScopedAStatus RadioVoice::setClir(const int32_t serial, const int32_t clirStatus
 
         RadioError status = RadioError::NONE;
 
-        const std::string request = std::format("AT+CLIR: {0:d}", clirStatus);
+        const std::string request = std::format("AT+CLIR={0:d}", clirStatus);
         const AtResponsePtr response =
             mAtConversation(requestPipe, request,
                             [](const AtResponse& response) -> bool {

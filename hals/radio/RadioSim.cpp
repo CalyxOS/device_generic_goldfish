@@ -334,7 +334,7 @@ ScopedAStatus RadioSim::changeIccPin2ForApp(int32_t serial,
             enterOrChangeSimPinPuk(true, oldPin2, newPin2, "SIM PIN2"sv,
                                    requestPipe, mAtConversation);
 
-        NOT_NULL(mRadioSimResponse)->supplyIccPin2ForAppResponse(
+        NOT_NULL(mRadioSimResponse)->changeIccPin2ForAppResponse(
                 makeRadioResponseInfo(serial, status), remainingRetries);
         return status != RadioError::INTERNAL_ERR;
     });

@@ -46,7 +46,7 @@ static constexpr std::string_view kCmeErrorFixedDialNumberOnlyAllowed = "56"sv;
 static constexpr std::string_view kCmsErrorOperationNotAllowed = "302";
 static constexpr std::string_view kCmsErrorOperationNotSupported = "303";
 static constexpr std::string_view kCmsErrorInvalidPDUModeParam = "304";
-static constexpr std::string_view kCmsErrorSCAddressUnknown = "304";
+static constexpr std::string_view kCmsErrorSCAddressUnknown = "330";
 
 constexpr int kClckUnlock = 0;
 constexpr int kClckLock = 1;
