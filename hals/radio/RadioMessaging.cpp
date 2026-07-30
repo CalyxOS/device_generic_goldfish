@@ -379,7 +379,7 @@ ScopedAStatus RadioMessaging::setGsmBroadcastConfig(
             response->unexpected(FAILURE_DEBUG_PREFIX, kFunc);
         }
 
-        NOT_NULL(mRadioMessagingResponse)->setSmscAddressResponse(
+        NOT_NULL(mRadioMessagingResponse)->setGsmBroadcastConfigResponse(
             makeRadioResponseInfo(serial, status));
         return status != RadioError::INTERNAL_ERR;
     });
@@ -439,7 +439,7 @@ ScopedAStatus RadioMessaging::writeSmsToSim(const int32_t serial,
         RadioError status = RadioError::NONE;
         int messageRef = -1;
 
-        std::string request = std::format("AT+CMGW=%d,%d",
+        std::string request = std::format("AT+CMGW={0:d},{1:d}",
             smsWriteArgs.pdu.size() / 2, smsWriteArgs.status);
 
         AtResponsePtr response =

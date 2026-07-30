@@ -131,6 +131,13 @@ std::string toString(std::string_view s) {
     return std::string(s.data(), s.size());
 }
 
+template <typename T>
+static void stripQuotes(T& str) {
+    if (str.size() >= 2 && str.front() == '"' && str.back() == '"') {
+        str = str.substr(1, str.size() - 2);
+    }
+}
+
 AtResponse::ParseResult parseCmds(const std::string_view str,
                                   const ValueParser* vp,
                                   const ValueParser* const vpEnd) {
@@ -492,9 +499,10 @@ AtResponsePtr AtResponse::CREG::parse(const std::string_view str) {
         break;
 
     case 3:  // state,areaCode,cellId,networkType
-        if (parser(&state).skip(',').skip('"')(&areaCodeHex, '"')
-                  .skip(',').skip('"')(&cellIdHex, '"').skip(',')
-                  (&creg.networkType).fullMatch()) {
+        if (parser(&state).skip(',')(&areaCodeHex, ',')
+                  (&cellIdHex, ',')(&creg.networkType).fullMatch()) {
+            stripQuotes(areaCodeHex);
+            stripQuotes(cellIdHex);
             std::from_chars(areaCodeHex.begin(), areaCodeHex.end(), creg.areaCode, 16);
             std::from_chars(cellIdHex.begin(), cellIdHex.end(), creg.cellId, 16);
             creg.state = static_cast<network::RegState>(state);
@@ -503,11 +511,10 @@ AtResponsePtr AtResponse::CREG::parse(const std::string_view str) {
         break;
 
     case 4:  // unsolMode,state,areaCode,cellId,networkType
-        if (parser(&unsolMode).skip(',')
-                  (&state).skip(',')
-                  .skip('"')(&areaCodeHex, '"').skip(',')
-                  .skip('"')(&cellIdHex, '"').skip(',')
-                  (&creg.networkType).fullMatch()) {
+        if (parser(&unsolMode).skip(',')(&state).skip(',')(&areaCodeHex, ',')
+                  (&cellIdHex, ',')(&creg.networkType).fullMatch()) {
+            stripQuotes(areaCodeHex);
+            stripQuotes(cellIdHex);
             std::from_chars(areaCodeHex.begin(), areaCodeHex.end(), creg.areaCode, 16);
             std::from_chars(cellIdHex.begin(), cellIdHex.end(), creg.cellId, 16);
             creg.state = static_cast<network::RegState>(state);
@@ -547,9 +554,10 @@ AtResponsePtr AtResponse::CGREG::parse(const std::string_view str) {
         break;
 
     case 3:  // state,areaCode,cellId,networkType
-        if (parser(&state).skip(',').skip('"')(&areaCodeHex, '"')
-                  .skip(',').skip('"')(&cellIdHex, '"').skip(',')
-                  (&cgreg.networkType).fullMatch()) {
+        if (parser(&state).skip(',')(&areaCodeHex, ',')
+                  (&cellIdHex, ',')(&cgreg.networkType).fullMatch()) {
+            stripQuotes(areaCodeHex);
+            stripQuotes(cellIdHex);
             std::from_chars(areaCodeHex.begin(), areaCodeHex.end(), cgreg.areaCode, 16);
             std::from_chars(cellIdHex.begin(), cellIdHex.end(), cgreg.cellId, 16);
             cgreg.state = static_cast<network::RegState>(state);
@@ -558,11 +566,10 @@ AtResponsePtr AtResponse::CGREG::parse(const std::string_view str) {
         break;
 
     case 4:  // unsolMode,state,areaCode,cellId,networkType
-        if (parser(&unsolMode).skip(',')
-                  (&state).skip(',')
-                  .skip('"')(&areaCodeHex, '"').skip(',')
-                  .skip('"')(&cellIdHex, '"').skip(',')
-                  (&cgreg.networkType).fullMatch()) {
+        if (parser(&unsolMode).skip(',')(&state).skip(',')(&areaCodeHex, ',')
+                  (&cellIdHex, ',')(&cgreg.networkType).fullMatch()) {
+            stripQuotes(areaCodeHex);
+            stripQuotes(cellIdHex);
             std::from_chars(areaCodeHex.begin(), areaCodeHex.end(), cgreg.areaCode, 16);
             std::from_chars(cellIdHex.begin(), cellIdHex.end(), cgreg.cellId, 16);
             cgreg.state = static_cast<network::RegState>(state);
@@ -602,9 +609,10 @@ AtResponsePtr AtResponse::CEREG::parse(const std::string_view str) {
         break;
 
     case 3:  // state,areaCode,cellId,networkType
-        if (parser(&state).skip(',').skip('"')(&areaCodeHex, '"')
-                  .skip(',').skip('"')(&cellIdHex, '"').skip(',')
-                  (&cereg.networkType).fullMatch()) {
+        if (parser(&state).skip(',')(&areaCodeHex, ',')
+                  (&cellIdHex, ',')(&cereg.networkType).fullMatch()) {
+            stripQuotes(areaCodeHex);
+            stripQuotes(cellIdHex);
             std::from_chars(areaCodeHex.begin(), areaCodeHex.end(), cereg.areaCode, 16);
             std::from_chars(cellIdHex.begin(), cellIdHex.end(), cereg.cellId, 16);
             cereg.state = static_cast<network::RegState>(state);
@@ -613,11 +621,10 @@ AtResponsePtr AtResponse::CEREG::parse(const std::string_view str) {
         break;
 
     case 4:  // unsolMode,state,areaCode,cellId,networkType
-        if (parser(&unsolMode).skip(',')
-                  (&state).skip(',')
-                  .skip('"')(&areaCodeHex, '"').skip(',')
-                  .skip('"')(&cellIdHex, '"').skip(',')
-                  (&cereg.networkType).fullMatch()) {
+        if (parser(&unsolMode).skip(',')(&state).skip(',')(&areaCodeHex, ',')
+                  (&cellIdHex, ',')(&cereg.networkType).fullMatch()) {
+            stripQuotes(areaCodeHex);
+            stripQuotes(cellIdHex);
             std::from_chars(areaCodeHex.begin(), areaCodeHex.end(), cereg.areaCode, 16);
             std::from_chars(cellIdHex.begin(), cellIdHex.end(), cereg.cellId, 16);
             cereg.state = static_cast<network::RegState>(state);
@@ -734,32 +741,50 @@ AtResponsePtr AtResponse::COPS::parse(const std::string_view str) {
         std::string str;
         int networkSelectionMode, n;
 
-        if (!parser(&networkSelectionMode).skip(',')(&n).skip(',')(&str, kCR).matchSoFar()) {
+        if (!parser(&networkSelectionMode).matchSoFar()) {
             goto err;
+        }
+        cops.networkSelectionMode = static_cast<COPS::NetworkSelectionMode>(networkSelectionMode);
+
+        if (parser.skip(',').matchSoFar()) {
+            if (!parser(&n).skip(',')(&str, kCR).matchSoFar()) {
+                goto err;
+            }
+        } else {
+            if (parser.skip(kCR).fullMatch()) {
+                return make(std::move(cops));
+            } else {
+                goto err;
+            }
         }
 
         if ((n == 2) && parser.fullMatch()) {
-            cops.networkSelectionMode = static_cast<COPS::NetworkSelectionMode>(networkSelectionMode);
             cops.numeric = std::move(str);
             return make(std::move(cops));
         } else if (n != 0) {
             goto err;
         } else if ((str == "0") && parser.fullMatch()) {
-            cops.networkSelectionMode = static_cast<COPS::NetworkSelectionMode>(networkSelectionMode);
             return make(std::move(cops));
         }
 
         COPS::OperatorInfo operatorInfo;
         operatorInfo.state = COPS::OperatorInfo::State::CURRENT;
         operatorInfo.longName = std::move(str);
+        stripQuotes(operatorInfo.longName);
 
-        if (!parser.skip("+COPS:").skip(' ').skip("0,1,")(&operatorInfo.shortName, kCR).matchSoFar()) {
+        int mode1, format1;
+        if (!parser.skip("+COPS:").skip(' ')(&mode1).skip(',')(&format1).skip(',')(&operatorInfo.shortName, kCR).matchSoFar() ||
+            mode1 != networkSelectionMode || format1 != 1) {
             goto err;
         }
+        stripQuotes(operatorInfo.shortName);
 
-        if (!parser.skip("+COPS:").skip(' ').skip("0,2,")(&operatorInfo.numeric, kCR).matchSoFar()) {
+        int mode2, format2;
+        if (!parser.skip("+COPS:").skip(' ')(&mode2).skip(',')(&format2).skip(',')(&operatorInfo.numeric, kCR).matchSoFar() ||
+            mode2 != networkSelectionMode || format2 != 2) {
             goto err;
         }
+        stripQuotes(operatorInfo.numeric);
 
         if (!parser.fullMatch()) {
             goto err;
@@ -866,6 +891,11 @@ AtResponsePtr AtResponse::CSQ::parse(const std::string_view str) {
         csq.lte_timingAdvance = values[12];
         [[fallthrough]];
 
+    case 2:
+        csq.gsm_signalStrength = values[0];
+        csq.gsm_bitErrorRate = values[1];
+        break;
+
     case 12:
         csq.gsm_signalStrength = values[0];
         csq.gsm_bitErrorRate = values[1];
@@ -950,17 +980,18 @@ AtResponsePtr AtResponse::CLCC::parse(const std::string_view str) {
         int state;
         int mode;
         int mpty;
-        int type;
+        int type = 0;
         std::string number;
 
         // +CLCC: <index>,<dir>,<state>,<mode>,<mpty>,<number>,<type>\r\n
-        if (parser.skip("+CLCC:").skip(' ')(&index).skip(',')
-                  (&dir).skip(',')(&state).skip(',')
-                  (&mode).skip(',')(&mpty).skip(',')
-                  (&number, ',')(&type).skip(kCR).skipOptional('\n').matchSoFar()) {
-            if (number.size() >= 2 && number.front() == '"' && number.back() == '"') {
-                number = number.substr(1, number.size() - 2);
-            }
+        Parser lineParser = parser;
+        if (lineParser.skip("+CLCC:").skip(' ')(&index).skip(',')
+                      (&dir).skip(',')(&state).skip(',')
+                      (&mode).skip(',')(&mpty).matchSoFar() &&
+            (lineParser.front() == ',' ? lineParser.skip(',')(&number, ',')(&type).matchSoFar() : true) &&
+            lineParser.skip(kCR).matchSoFar()) {
+            parser.advanceTo(lineParser);
+            stripQuotes(number);
             voice::Call call = {
                 .state = state,
                 .index = index,
@@ -1273,6 +1304,7 @@ AtResponsePtr AtResponse::CSCA::parse(const std::string_view str) {
                          "Can't parse '%*.*s'",
                          int(str.size()), int(str.size()), str.data());
     }
+    stripQuotes(csca.sca);
 
     return make(std::move(csca));
 }
@@ -1527,9 +1559,24 @@ AtResponsePtr AtResponse::CGCONTRDP::parse(const std::string_view str) {
     Parser parser(str);
     if (parser(&cgcontrdp.cid).skip(',')(&cgcontrdp.bearer).skip(',')
                .skip('"')(&cgcontrdp.apn, '"').skip(',')
-               (&localAddr, ',')
-               (&cgcontrdp.gwAddr, ',').matchSoFar()) {
-        cgcontrdp.dns1 = parser.remainingAsString();
+               (&localAddr, ',').matchSoFar()) {
+        std::string_view remaining = parser.remaining();
+        Parser gwParser(remaining);
+        std::string_view gwAddrView;
+        if (gwParser(&gwAddrView, ',').matchSoFar()) {
+            cgcontrdp.gwAddr = std::string(gwAddrView);
+            std::string_view dnsView = gwParser.remaining();
+            Parser dnsParser(dnsView);
+            std::string_view dns1View;
+            if (dnsParser(&dns1View, ',').matchSoFar()) {
+                cgcontrdp.dns1 = std::string(dns1View);
+                cgcontrdp.dns2 = dnsParser.remainingAsString();
+            } else {
+                cgcontrdp.dns1 = std::string(dnsView);
+            }
+        } else {
+            cgcontrdp.gwAddr = std::string(remaining);
+        }
     } else {
         return FAILURE_V(makeParseErrorFor<CGCONTRDP>(),
                          "Can't parse '%*.*s'",
