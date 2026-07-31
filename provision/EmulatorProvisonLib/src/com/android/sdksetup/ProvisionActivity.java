@@ -117,6 +117,9 @@ public abstract class ProvisionActivity extends Activity {
         provisionSkin();
 
         Settings.Secure.putInt(getContentResolver(), Settings.Secure.INSTALL_NON_MARKET_APPS, 1);
+
+        // remove the annoying stylus pop up whenever you focus on text input
+        Settings.Secure.putInt(getContentResolver(), Settings.Secure.STYLUS_HANDWRITING_ENABLED, 0);
     }
 
     protected void provisionWifi(final String ssid) {
