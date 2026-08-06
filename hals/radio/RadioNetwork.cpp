@@ -1109,7 +1109,7 @@ ScopedAStatus RadioNetwork::setNetworkSelectionModeManual(const int32_t serial,
         case RadioError::NO_NETWORK_FOUND:
             // Put the modem back to automatic, VtsHalRadioTargetTest is not happy otherwise.
             requestPipe("AT+COPS=0");
-            [[fallthrough]];
+            return true;
 
         case RadioError::INTERNAL_ERR:
             return false;
