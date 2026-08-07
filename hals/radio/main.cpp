@@ -18,6 +18,7 @@
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
+#include <stdlib.h>
 
 #include <linux/vm_sockets.h>
 
@@ -280,11 +281,16 @@ int main(int /*argc*/, char** /*argv*/) {
     // and prevents the early-boot crash loop.
     for (int waitElapsedMs = 0; waitElapsedMs < 60000; waitElapsedMs += 500) {
 #ifdef ON_CUTTLEFISH
-        // Read the property with a default of 0 and no min/max bounds.
-        // A positive value will be validated by the vsockPort > 0 check below.
-        vsockPort = android::base::GetIntProperty(kPropModemSimulatorPorts, 0);
-        if (vsockPort > 0) {
-            break;
+        // Read the property as a string and parse the first port.
+        // This handles comma-separated lists of ports (e.g. "9600,9601" in DSDS).
+        std::string portsStr = android::base::GetProperty(kPropModemSimulatorPorts, "");
+        if (!portsStr.empty()) {
+            char* end;
+            long port = std::strtol(portsStr.c_str(), &end, 10);
+            if (end != portsStr.c_str() && port > 0) {
+                vsockPort = static_cast<int>(port);
+                break;
+            }
         }
 #endif
         channelName = android::base::GetProperty(kPropModemVport, "");
