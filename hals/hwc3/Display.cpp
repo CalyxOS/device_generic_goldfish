@@ -31,6 +31,7 @@
 
 #include "Common.h"
 #include "Device.h"
+#include "HostUtils.h"
 #include "Time.h"
 
 namespace aidl::android::hardware::graphics::composer3::impl {
@@ -699,6 +700,12 @@ HWC3::Error Display::setPowerMode(PowerMode mode) {
             write(fd, message.c_str(), message.length());
             close(fd);
         }
+    } else {
+        DEFINE_AND_VALIDATE_HOST_CONNECTION
+        hostCon->lock();
+        rcEnc->rcSetDisplayPowerMode(rcEnc, static_cast<uint32_t>(mId),
+                                     static_cast<uint32_t>(mode));
+        hostCon->unlock();
     }
 
     mPowerMode = mode;
