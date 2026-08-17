@@ -18,5 +18,3 @@
 
 # uwb virtconsole
 /dev/hvc2                 0660   uwb     uwb
-# nfc virtconsole (assumes static mapping to hvc3 by QEMU)
-/dev/hvc3                 0660   nfc     nfc
