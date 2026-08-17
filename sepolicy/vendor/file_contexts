@@ -29,7 +29,7 @@
 /dev/vhci                    u:object_r:bt_device:s0
 /dev/bluetooth0              u:object_r:bt_device:s0
 # UWB
-/dev/hvc2                    u:object_r:uwb_device:s0
+/dev/uwb0                    u:object_r:uwb_device:s0
 # NFC
 /dev/nfc_nci                 u:object_r:nfc_device:s0
 

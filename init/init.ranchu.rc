@@ -225,10 +225,10 @@ service bt_vhci_forwarder /vendor/bin/bt_vhci_forwarder -virtio_console_dev=/dev
     group root bluetooth
 
 on property:vendor.qemu.vport.uwb=*
-    symlink ${vendor.qemu.vport.uwb} /dev/hvc2
+    symlink ${vendor.qemu.vport.uwb} /dev/uwb0
     start vendor.uwb_hal
 
-service vendor.uwb_hal /vendor/bin/hw/android.hardware.uwb-service /dev/hvc2
+service vendor.uwb_hal /vendor/bin/hw/android.hardware.uwb-service /dev/uwb0
     class hal
     user uwb
     disabled

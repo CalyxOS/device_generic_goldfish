@@ -183,7 +183,7 @@ PRODUCT_PACKAGES += \
     com.android.hardware.uwb \
     android.hardware.uwb-service \
     UwbOverlay
-PRODUCT_VENDOR_PROPERTIES += ro.vendor.uwb.dev=/dev/hvc2
+PRODUCT_VENDOR_PROPERTIES += ro.vendor.uwb.dev=/dev/uwb0
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.uwb.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.uwb.xml
 endif
