@@ -44,14 +44,6 @@ static void set_port_prop(const char* filename, const char* portname) {
             }
             // Expects kernel portname format "vportXpY" (e.g., vport0p3)
             std::string portdev = std::string{"/dev/"} + portname;
-            if (serialname == "nfc") {
-                // Map NFC to /dev/hvcY to match static ueventd/SELinux configs
-                std::string port_str(portname);
-                size_t p_pos = port_str.rfind('p');
-                if (p_pos != std::string::npos && p_pos > 1) {
-                    portdev = "/dev/hvc" + port_str.substr(p_pos + 1);
-                }
-            }
             std::string propkey = std::string("vendor.qemu.vport.") + serialname;
             if (property_set(propkey.c_str(), portdev.c_str()) < 0) {
                 ALOGW("could not set property '%s' to '%s'", propkey.c_str(),

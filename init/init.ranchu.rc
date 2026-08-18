@@ -235,7 +235,6 @@ service vendor.uwb_hal /vendor/bin/hw/android.hardware.uwb-service /dev/hvc2
 
 on property:vendor.qemu.vport.nfc=*
     symlink ${vendor.qemu.vport.nfc} /dev/nfc_nci
-    restorecon /dev/nfc_nci
     start nfc_hal_service
 
 # Enable zram only once per boot. From:
