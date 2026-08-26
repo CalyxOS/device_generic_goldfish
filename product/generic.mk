@@ -166,6 +166,7 @@ endif
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.default \
     bt_vhci_forwarder \
+    android.hardware.bluetooth.ranging-service.default \
 
 # Bluetooth hardware properties.
 ifeq ($(TARGET_PRODUCT_PROP),)
