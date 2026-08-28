@@ -279,7 +279,7 @@ public abstract class ProvisionActivity extends Activity {
     }
 
     protected boolean isVisibleBackgroundUser(Context context) {
-        if (!UserManager.isVisibleBackgroundUsersEnabled()) {
+        if (!UserManager.isVisibleBackgroundFullUsersEnabled()) {
             return false;
         }
         UserHandle user = context.getUser();
